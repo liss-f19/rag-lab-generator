@@ -24,13 +24,29 @@ class Settings(BaseSettings):
     file_storage_dir: Path = Path("./data/files")
     chroma_persist_directory: Path = Path("./data/chroma")
 
-    embedding_provider: Literal["openai", "hashing"] = "openai"
-    embedding_model: str = "text-embedding-3-small"
+    embedding_provider: Literal["ollama", "openai", "hashing"] = "ollama"
+    embedding_model: str = "bge-m3"
     hashing_dimensions: int = Field(default=1024, ge=64)
     openai_api_key: SecretStr | None = None
     openai_base_url: str | None = None
     openai_timeout_seconds: float = Field(default=30.0, gt=0)
     openai_max_retries: int = Field(default=3, ge=0)
+
+    # Local models through Ollama (free, nothing leaves the machine).
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_timeout_seconds: float = Field(default=1200.0, gt=0)
+
+    # Assignment generation.
+    llm_provider: Literal["ollama", "fake"] = "ollama"
+    llm_model: str = "qwen2.5:7b"
+    llm_num_ctx: int = Field(default=12288, ge=2048)
+    llm_temperature: float = Field(default=0.2, ge=0, le=2)
+    llm_max_output_tokens: int = Field(default=3072, ge=256)
+    generation_mandatory_top_k: int = Field(default=8, ge=1, le=30)
+    generation_context_top_k: int = Field(default=4, ge=0, le=30)
+
+    # Built web client; served at / when the folder exists.
+    web_dist_dir: Path = Path("./web/dist")
 
     token_signing_key: SecretStr = Field(min_length=32)
     token_ttl_minutes: int = Field(default=12 * 60, gt=0)
