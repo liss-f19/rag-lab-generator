@@ -42,3 +42,17 @@ class EmbeddingError(DomainError):
 
 class InvalidRequestError(DomainError):
     code = "VALIDATION_FAILED"
+
+
+class GenerationError(DomainError):
+    """The language model could not be reached or returned an unusable answer."""
+
+    code = "GENERATION_FAILED"
+
+
+class ConflictError(DomainError):
+    code = "CONFLICT"
+
+
+class AuthenticationError(DomainError):
+    code = "UNAUTHORIZED"

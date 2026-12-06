@@ -37,6 +37,7 @@ class JobType(StrEnum):
     DOCUMENT_INGESTION = "document_ingestion"
     COURSE_INDEXING = "course_indexing"
     RETRIEVAL = "retrieval"
+    ASSIGNMENT_GENERATION = "assignment_generation"
 
 
 class JobStatus(StrEnum):

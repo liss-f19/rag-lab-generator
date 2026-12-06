@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
 
+from rag_lab_generator.domain.assignments import Assignment, AssignmentSummary
 from rag_lab_generator.domain.models import (
     Chunk,
     DocumentFilter,
@@ -45,12 +46,45 @@ class ExecutionLog:
     details: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class LanguageModelResult:
+    data: dict[str, Any]
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    duration_ms: float = 0.0
+
+
 class UserRepository(Protocol):
-    def add_user(self, user: User) -> None: ...
+    def add_user(self, user: User, password_hash: str | None = None) -> None: ...
 
     def get_user(self, user_id: UUID) -> User | None: ...
 
     def get_user_by_email(self, email: str) -> User | None: ...
+
+    def get_password_hash(self, email: str) -> tuple[User, str | None] | None: ...
+
+    def set_password_hash(self, user_id: UUID, password_hash: str) -> None: ...
+
+
+class AssignmentRepository(Protocol):
+    def add_assignment(self, assignment: Assignment) -> None: ...
+
+    def get_assignment(self, assignment_id: UUID) -> Assignment: ...
+
+    def list_assignments(
+        self, owner_id: UUID | None, limit: int, offset: int
+    ) -> tuple[list[AssignmentSummary], int]: ...
+
+
+class LanguageModelClient(Protocol):
+    """A model that answers with JSON matching a schema."""
+
+    @property
+    def model_id(self) -> str: ...
+
+    def generate_json(
+        self, system: str, user: str, schema: dict[str, Any]
+    ) -> LanguageModelResult: ...
 
 
 class DocumentRepository(Protocol):
