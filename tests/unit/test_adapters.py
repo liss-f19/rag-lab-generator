@@ -1,8 +1,9 @@
 """Infrastructure adapters: file storage, Chroma, RQ queue, tokens, settings."""
 
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import fakeredis
 import pytest
@@ -96,6 +97,28 @@ def test_inline_queue_runs_immediately() -> None:
     queue.enqueue(job_id)
     queue.ping()
     assert seen == [job_id]
+
+
+def test_background_inline_queue_runs_jobs_in_order_and_logs_crashes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    seen: list[UUID] = []
+    done = threading.Event()
+    crash, first, last = uuid4(), uuid4(), uuid4()
+
+    def run(job_id: UUID) -> None:
+        if job_id == crash:
+            raise RuntimeError("database is gone")
+        seen.append(job_id)
+        if job_id == last:
+            done.set()
+
+    queue = InlineJobQueue(run, background=True)
+    for job_id in (first, crash, last):
+        queue.enqueue(job_id)
+    assert done.wait(timeout=10)
+    assert seen == [first, last]
+    assert "Background job crashed" in caplog.text
 
 
 def test_tokens_verify_and_reject_tampering() -> None:
