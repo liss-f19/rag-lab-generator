@@ -5,12 +5,17 @@
 A Python project for building and evaluating a Retrieval-Augmented
 Generation (RAG) application.
 
-> **Current status (Stage 3):** the ingestion and indexing core is
-> implemented: document upload (PDF, HTML, TXT, Markdown), text extraction,
-> structure-aware chunking, PostgreSQL storage, embeddings, a Chroma vector
-> index, background jobs on Redis/RQ, and baseline vector retrieval with the
-> source-authority policy. Assignment generation, evidence validation, the
-> other retrieval architectures, and the web client follow in later stages.
+> **Current status:** the ingestion and indexing core (document upload, text
+> extraction, structure-aware chunking, PostgreSQL storage, embeddings, a
+> Chroma vector index, background jobs on Redis/RQ, vector retrieval with the
+> source-authority policy) and assignment generation are implemented.
+> Generation runs on a local, free language model in
+> [Ollama](https://ollama.com): it retrieves primary evidence, drafts the
+> assignment as structured JSON, checks every citation deterministically,
+> stores the assignment with its evidence, and exports it to Markdown. A web
+> client (React) covers sign-in, generation, the evidence view, course
+> materials, and retrieval. The other retrieval architectures and the
+> evaluation follow in later stages.
 
 ## Requirements
 
@@ -20,6 +25,8 @@ Install the following before working with the project:
 -   Python 3.12
 -   `uv`
 -   Docker Desktop
+-   [Ollama](https://ollama.com/download) for embeddings and generation
+-   Node.js 24 (only to build or develop the web client outside Docker)
 -   A GitHub account with access to the repository
 
 ### Verify prerequisites
@@ -111,14 +118,36 @@ Required values:
 |---|---|
 | `TOKEN_SIGNING_KEY` | Signs bearer tokens; at least 32 random characters |
 | `POSTGRES_PASSWORD` | Password of the PostgreSQL service in Docker Compose |
-| `EMBEDDING_PROVIDER` | `openai` (semantic, needs `OPENAI_API_KEY`) or `hashing` (offline, deterministic, lexical only) |
+| `EMBEDDING_PROVIDER` | `ollama` (default, local), `openai` (needs `OPENAI_API_KEY`), or `hashing` (offline, deterministic, lexical only) |
+| `EMBEDDING_MODEL` | `bge-m3` for Ollama; changing it needs a re-index |
+| `LLM_PROVIDER` | `ollama` (default) or `fake` (a template for tests and CI) |
+| `LLM_MODEL` | Ollama model for generation, `qwen2.5:7b` by default |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` outside Docker |
 | `OPENAI_API_KEY` | Needed only with `EMBEDDING_PROVIDER=openai` |
 
 Optional settings (`DATABASE_URL`, `REDIS_URL`, `QUEUE_BACKEND`,
 `FILE_STORAGE_DIR`, `CHROMA_PERSIST_DIRECTORY`, `MAX_UPLOAD_BYTES`,
-`CHUNK_MAX_CHARS`, `CHUNK_OVERLAP_CHARS`) are listed in `.env.template` and in
-`src/rag_lab_generator/config.py`. Course material is sent to the OpenAI API
-only when `EMBEDDING_PROVIDER=openai`.
+`CHUNK_MAX_CHARS`, `CHUNK_OVERLAP_CHARS`, `LLM_NUM_CTX`, `LLM_TEMPERATURE`,
+`OLLAMA_TIMEOUT_SECONDS`, `WEB_DIST_DIR`, ...) are listed in `.env.template`
+and in `src/rag_lab_generator/config.py`. With Ollama, course material never
+leaves the machine; it is sent to the OpenAI API only when
+`EMBEDDING_PROVIDER=openai`.
+
+### Ollama models
+
+Install Ollama, then pull the two models once (about 6 GB together):
+
+``` bash
+ollama pull bge-m3        # embeddings, multilingual, 8k-token context
+ollama pull qwen2.5:7b    # generation; qwen2.5:3b is faster on weak CPUs
+```
+
+The application calls Ollama's native API and sets the context window per
+request (`LLM_NUM_CTX`, 12288 tokens by default), because Ollama's default
+window of 4096 tokens is too small for the prompt with its evidence. On a
+laptop CPU, indexing the whole `dataset/` with `bge-m3` takes about 7 minutes
+once, and one assignment with `qwen2.5:7b` takes about 4 minutes; a GPU makes
+both much faster.
 
 ### Important
 
@@ -257,19 +286,31 @@ docker compose up --build --detach --wait
 ```
 
 This starts four services on a private network: `api` (FastAPI on port
-8000, applies the database migrations on start-up), `worker` (RQ worker,
-the only process that opens the Chroma store), `postgres`, and `redis`.
-Uploaded files, the vector index, the database, and the queue are kept in
-named volumes, so they survive restarts.
+8000, applies the database migrations on start-up, serves the web client),
+`worker` (RQ worker, the only process that opens the Chroma store and calls
+the models), `postgres`, and `redis`. Uploaded files, the vector index, the
+database, and the queue are kept in named volumes, so they survive restarts.
 
-Create a user and get a bearer token:
+The models run in Ollama. Either keep Ollama on the host and set
+`OLLAMA_BASE_URL=http://host.docker.internal:11434` in `.env`, or start the
+bundled service and pull the models into its volume:
+
+``` bash
+docker compose --profile ollama up --build --detach --wait
+docker compose exec ollama ollama pull bge-m3
+docker compose exec ollama ollama pull qwen2.5:7b
+```
+
+Create a user with a password for the web client (the command also prints a
+bearer token for scripts):
 
 ``` bash
 docker compose exec api rag-lab-generator create-user \
-    --email you@example.edu --role instructor
+    --email you@example.edu --role instructor --password '<at least 8 characters>'
 ```
 
-The interactive API documentation is at <http://localhost:8000/docs>.
+The web client is at <http://localhost:8000>, the interactive API
+documentation at <http://localhost:8000/docs>.
 
 ### Without Docker
 
@@ -278,21 +319,52 @@ no worker); PostgreSQL is still required:
 
 ``` bash
 uv run rag-lab-generator migrate
-uv run rag-lab-generator create-user --email you@example.edu --role instructor
+uv run rag-lab-generator create-user --email you@example.edu --role instructor --password '<password>'
+(cd web && npm ci && npm run build)     # the API serves web/dist when it exists
 uv run rag-lab-generator api            # and, with QUEUE_BACKEND=rq: uv run rag-lab-generator worker
+```
+
+In inline mode the jobs run one at a time on a background thread of the API
+process, so a long generation does not block HTTP requests.
+
+### Web client
+
+| Page | Who | What |
+|---|---|---|
+| Generate | instructor, student, researcher, administrator | Topic, learning outcomes, difficulty, duration, format; shows the job's progress |
+| Assignment | owner; instructors and administrators see all | Sections with citation chips, the evidence fragment behind each label, validation issues, Markdown export |
+| Assignments | as above | History of generated assignments |
+| Materials | instructor, administrator | Courses, upload, re-index, documents and their status |
+| Search | instructor, researcher, administrator | Retrieval query with the ranked evidence |
+
+Students get private `practice` assignments; the others get `official` ones.
+For development, run the Vite dev server with hot reload; it forwards `/api`
+to the API on port 8000:
+
+``` bash
+cd web
+npm ci
+npm run dev        # http://localhost:5173
 ```
 
 ### API overview (`/api/v1`)
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/health` | public | Database and queue readiness |
+| GET | `/health` | public | Database and queue readiness, model names |
+| POST | `/auth/login` | public | E-mail and password; returns a bearer token |
+| GET | `/auth/me` | signed in | The current user |
+| GET | `/courses` | signed in | Courses with document and indexed counts |
 | POST | `/documents` | instructor, administrator | Upload a source (`multipart/form-data`: `file`, JSON `metadata`); `202` with a job |
 | GET | `/documents` | instructor, administrator | List with filters and pagination |
 | GET | `/documents/{id}` | instructor, administrator | Document, status, and fragment count |
 | PATCH | `/documents/{id}/metadata` | instructor, administrator | Update descriptive metadata |
 | POST | `/courses/{course_id}/index` | instructor, administrator | Re-index all documents of a course; `202` with a job |
 | POST | `/courses/{course_id}/retrieval` | instructor, researcher, administrator | Ranked evidence for a query; `202` with a job |
+| POST | `/assignments/generate` | instructor, student, researcher, administrator | Generate an assignment; `202` with a job |
+| GET | `/assignments` | as above | Assignments (students see only their own) |
+| GET | `/assignments/{id}` | owner, instructor, administrator | Sections, claims, evidence, issues, model metadata |
+| GET | `/assignments/{id}/export?format=markdown` | as above | Markdown with sources; `409` if incomplete |
 | GET | `/jobs/{id}` | job owner, administrator | Job status, result, or structured error |
 | GET | `/jobs/{id}/logs` | job owner, administrator | Execution log of the job |
 
@@ -302,8 +374,9 @@ Errors use one JSON envelope: `{"error": {"code", "message", "details",
 ### End-to-end trace
 
 `scripts/e2e_trace.py` uploads every file in `dataset/` through the API,
-waits for the ingestion jobs, runs sample retrieval queries, and reports
-latencies and the evidence found:
+waits for the ingestion jobs, runs sample retrieval queries, generates one
+assignment (skip with `--skip-generation`), and reports latencies, the
+evidence found, and the generation outcome:
 
 ``` bash
 uv run python scripts/e2e_trace.py --base-url http://localhost:8000 \
@@ -429,22 +502,23 @@ The repository is organized as:
 
 ``` text
 rag-lab-generator/
-├── .github/workflows/ci.yml         CI: build, integration, e2e
+├── .github/workflows/ci.yml         CI: build, web, integration, e2e
 ├── dataset/                         OPS course materials (Markdown corpus)
 ├── diploma paper/, documentation/   project report and requirements
 ├── scripts/e2e_trace.py             end-to-end trace through the API
 ├── src/rag_lab_generator/
 │   ├── domain/                      entities, policies, ports (stdlib only)
-│   ├── application/                 use cases: documents, jobs
+│   ├── application/                 use cases: documents, jobs, assignments, auth
 │   ├── ingestion/                   extractors, chunking, ingestion service
 │   ├── retrieval/                   vector retrieval strategy and service
-│   ├── generation/                  (next stages)
-│   ├── infrastructure/              PostgreSQL, Chroma, embeddings, RQ, files, tokens
+│   ├── generation/                  prompt, output schema, validator, service, export
+│   ├── infrastructure/              PostgreSQL, Chroma, Ollama, embeddings, RQ, files, tokens
 │   ├── api/                         FastAPI app, routers, schemas, errors
 │   ├── migrations/                  Alembic migrations
 │   ├── container.py                 composition root
 │   ├── worker.py                    RQ worker
 │   └── cli.py                       rag-lab-generator command
+├── web/                             React + Vite web client
 ├── tests/unit/, tests/integration/
 ├── docker-compose.yml, Dockerfile
 └── pyproject.toml, uv.lock
@@ -636,15 +710,17 @@ Ingestion        implemented   text extraction with section paths and pages
     ↓
 Chunking         implemented   structure-aware fragments
     ↓
-Embeddings       implemented   OpenAI or offline hashing provider
+Embeddings       implemented   Ollama bge-m3, OpenAI, or offline hashing
     ↓
 Vector Store     implemented   Chroma, one collection per course and model
     ↓
 Retrieval        baseline      vector strategy with source-authority policy
     ↓
-LLM              next stage    assignment generation
+LLM              implemented   Ollama (qwen2.5:7b), structured JSON output
     ↓
-Validation       next stage    evidence validation
+Validation       implemented   deterministic citation and evidence checks
+    ↓
+Web client       implemented   React: generate, review evidence, export
     ↓
 Evaluation       next stage    architecture comparison
 ```
