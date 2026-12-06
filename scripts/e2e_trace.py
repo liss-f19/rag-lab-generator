@@ -1,7 +1,8 @@
 """End-to-end trace through the running HTTP API.
 
 Uploads the course corpus from dataset/, waits for the ingestion jobs, runs
-retrieval queries, and reports latencies, job timings, and the evidence found.
+retrieval queries, generates one assignment, and reports latencies, job
+timings, the evidence found, and the generation outcome.
 It only talks to the public API, so it works against a local server or the
 Docker Compose stack alike.
 
@@ -29,6 +30,15 @@ DEFAULT_QUERIES = [
     "How can threads protect a shared counter with a mutex?",
     "How does a UDP server receive datagrams with recvfrom?",
 ]
+GENERATION_REQUEST = {
+    "topic": "Thread synchronization with mutexes and condition variables",
+    "learning_outcomes": [
+        "Protect shared data with a mutex",
+        "Wait for a condition without busy waiting",
+    ],
+    "difficulty": "intermediate",
+    "expected_duration_minutes": 90,
+}
 TOPIC_LINE = re.compile(r"^\*Topic:\s*(?P<topic>.+?)\s*\*\s*$", re.MULTILINE)
 
 
@@ -54,7 +64,9 @@ def metadata_for(path: Path, course_id: str) -> dict[str, Any]:
     }
 
 
-def wait_for_job(client: httpx.Client, url: str, timeout: float) -> dict[str, Any]:
+def wait_for_job(
+    client: httpx.Client, url: str, timeout: float, interval: float = 0.2
+) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while True:
         job = client.get(url).raise_for_status().json()
@@ -62,7 +74,7 @@ def wait_for_job(client: httpx.Client, url: str, timeout: float) -> dict[str, An
             return job
         if time.monotonic() > deadline:
             raise TimeoutError(f"Job {url} still {job['status']} after {timeout} s")
-        time.sleep(0.2)
+        time.sleep(interval)
 
 
 def seconds_between(start: str | None, end: str | None) -> float | None:
@@ -144,6 +156,58 @@ def run_queries(
     return results
 
 
+def run_generation(
+    client: httpx.Client, course_id: str, timeout: float
+) -> dict[str, Any]:
+    """Generate one assignment, read it back, and export it when complete."""
+    started = time.perf_counter()
+    accepted = client.post(
+        "/api/v1/assignments/generate",
+        json={"course_id": course_id, **GENERATION_REQUEST},
+    ).raise_for_status()
+    job = wait_for_job(client, accepted.json()["status_url"], timeout, interval=1.0)
+    record: dict[str, Any] = {
+        "topic": GENERATION_REQUEST["topic"],
+        "job_status": job["status"],
+        "error": job["error"],
+        "round_trip_s": round(time.perf_counter() - started, 2),
+    }
+    if job["status"] != "succeeded":
+        return record
+    result = job["result"]
+    assignment = (
+        client.get(f"/api/v1/assignments/{result['assignment_id']}")
+        .raise_for_status()
+        .json()
+    )
+    record.update(
+        {
+            key: result[key]
+            for key in (
+                "assignment_id",
+                "status",
+                "validation_status",
+                "errors",
+                "warnings",
+                "evidence_count",
+                "tasks",
+                "generation",
+            )
+        }
+    )
+    record["title"] = assignment["title"]
+    record["issues"] = [
+        f"{issue['severity']}: {issue['code']}" for issue in assignment["issues"]
+    ]
+    if result["status"] == "complete":
+        export = client.get(
+            f"/api/v1/assignments/{result['assignment_id']}/export",
+            params={"format": "markdown"},
+        ).raise_for_status()
+        record["export_bytes"] = len(export.content)
+    return record
+
+
 def summarise(documents: list[dict[str, Any]]) -> dict[str, Any]:
     succeeded = [item for item in documents if item["status"] == "succeeded"]
     uploads = [item["upload_ms"] for item in documents]
@@ -192,6 +256,9 @@ def print_report(trace: dict[str, Any], focus: str) -> None:
                 f"  {rank}. {evidence['file']} | {evidence['section']} | "
                 f"similarity {evidence['similarity']:.3f}"
             )
+    generation = trace.get("generation")
+    if generation:
+        print(f"generation: {json.dumps(generation, indent=2)}")
 
 
 def main() -> int:
@@ -202,6 +269,15 @@ def main() -> int:
     parser.add_argument("--course-id", default="operating-systems")
     parser.add_argument("--focus", default="L5_Tutorial_FIFO_Pipe.md")
     parser.add_argument("--timeout", type=float, default=300.0)
+    parser.add_argument(
+        "--generation-timeout",
+        type=float,
+        default=1800.0,
+        help="seconds to wait for the assignment (a local LLM on CPU takes minutes)",
+    )
+    parser.add_argument(
+        "--skip-generation", action="store_true", help="only ingest and retrieve"
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if not args.token:
@@ -213,6 +289,11 @@ def main() -> int:
         health = client.get("/api/v1/health").raise_for_status().json()
         documents = upload_corpus(client, files, args.course_id, args.timeout)
         queries = run_queries(client, args.course_id, DEFAULT_QUERIES, args.timeout)
+        generation = (
+            None
+            if args.skip_generation
+            else run_generation(client, args.course_id, args.generation_timeout)
+        )
 
     trace = {
         "base_url": args.base_url,
@@ -220,11 +301,15 @@ def main() -> int:
         "summary": summarise(documents),
         "documents": documents,
         "queries": queries,
+        "generation": generation,
     }
     print_report(trace, args.focus)
     if args.output:
         args.output.write_text(json.dumps(trace, indent=2), encoding="utf-8")
-    return 0 if not trace["summary"]["failed"] else 1
+    generation_failed = generation is not None and generation["job_status"] != (
+        "succeeded"
+    )
+    return 1 if trace["summary"]["failed"] or generation_failed else 0
 
 
 if __name__ == "__main__":

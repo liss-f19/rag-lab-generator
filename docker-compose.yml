@@ -1,6 +1,11 @@
 # Local deployment (Stage 2, Figure "Deployment and network view").
 # Only the API port is published; PostgreSQL and Redis stay on the private
 # network. Secrets come from .env (see .env.template).
+#
+# The language and embedding models run in Ollama. Either start the bundled
+# service with `docker compose --profile ollama up` (then pull the models, see
+# README), or keep Ollama on the host and set
+# OLLAMA_BASE_URL=http://host.docker.internal:11434 in .env.
 
 name: rag-lab-generator
 
@@ -14,6 +19,9 @@ x-app: &app
     DATABASE_URL: postgresql+psycopg://rag:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/rag_lab
     REDIS_URL: redis://redis:6379/0
     QUEUE_BACKEND: rq
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   networks: [backend]
   restart: unless-stopped
 
@@ -79,11 +87,20 @@ services:
       timeout: 5s
       retries: 20
 
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [ollama]
+    volumes:
+      - ollama-models:/root/.ollama
+    networks: [backend]
+    restart: unless-stopped
+
 volumes:
   files:
   chroma:
   pg-data:
   redis-data:
+  ollama-models:
 
 networks:
   backend:
