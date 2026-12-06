@@ -13,3 +13,7 @@ htmlcov/
 # Local runtime data (uploads, Chroma) and trace outputs
 data/
 e2e-trace.*
+
+# Web client dependencies and build output
+web/node_modules/
+web/dist/
