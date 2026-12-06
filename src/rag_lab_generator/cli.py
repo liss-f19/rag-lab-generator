@@ -53,20 +53,25 @@ def _worker(args: argparse.Namespace) -> None:
 
 
 def _create_user(args: argparse.Namespace) -> None:
+    from rag_lab_generator.application.auth import hash_password
     from rag_lab_generator.container import build_container
 
     container = build_container(get_settings())
-    user = container.users.get_user_by_email(args.email)
+    email = args.email.strip().lower()
+    password_hash = hash_password(args.password) if args.password else None
+    user = container.users.get_user_by_email(email)
     if user is None:
         user = User(
             user_id=uuid4(),
-            email=args.email,
+            email=email,
             display_name=args.name or args.email,
             role=UserRole(args.role),
         )
-        container.users.add_user(user)
+        container.users.add_user(user, password_hash)
     elif user.role != UserRole(args.role):
-        raise SystemExit(f"{args.email} already exists with role {user.role}")
+        raise SystemExit(f"{email} already exists with role {user.role}")
+    elif password_hash:
+        container.users.set_password_hash(user.user_id, password_hash)
     token = container.tokens.issue(user.user_id)
     print(
         json.dumps(
@@ -102,6 +107,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     user.add_argument("--email", required=True)
     user.add_argument("--name")
+    user.add_argument("--password", help="lets the user sign in to the web client")
     user.add_argument(
         "--role", choices=[role.value for role in UserRole], required=True
     )

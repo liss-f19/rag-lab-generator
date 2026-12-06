@@ -6,7 +6,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Request, status
 
-from rag_lab_generator.api.deps import ContainerDep, CourseMaintainer, RetrievalUser
+from rag_lab_generator.api.assignment_schemas import CourseOut
+from rag_lab_generator.api.deps import (
+    ContainerDep,
+    CourseMaintainer,
+    CurrentUser,
+    RetrievalUser,
+)
 from rag_lab_generator.api.errors import request_id_of
 from rag_lab_generator.api.schemas import (
     COURSE_ID_PATTERN,
@@ -17,6 +23,11 @@ from rag_lab_generator.api.schemas import (
 router = APIRouter(prefix="/courses", tags=["courses"])
 
 CourseId = Annotated[str, Path(pattern=COURSE_ID_PATTERN)]
+
+
+@router.get("", response_model=list[CourseOut], summary="Courses with materials")
+def list_courses(container: ContainerDep, _user: CurrentUser) -> list[CourseOut]:
+    return [CourseOut(**course) for course in container.documents.list_courses()]
 
 
 @router.post(
