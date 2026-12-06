@@ -16,6 +16,7 @@ from uuid import UUID
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -58,6 +59,7 @@ class UserRow(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True)
     display_name: Mapped[str] = mapped_column(String(128))
     user_role: Mapped[str] = mapped_column(String(20))
+    password_hash: Mapped[str | None] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP_TZ, default=utc_now, server_default=NOW
     )
@@ -170,7 +172,8 @@ class BackgroundJobRow(Base):
     __tablename__ = "background_jobs"
     __table_args__ = (
         CheckConstraint(
-            "job_type IN ('document_ingestion', 'course_indexing', 'retrieval')",
+            "job_type IN ('document_ingestion', 'course_indexing', 'retrieval', "
+            "'assignment_generation')",
             name="ck_background_jobs_type",
         ),
         CheckConstraint(
@@ -233,3 +236,140 @@ class ExecutionLogRow(Base):
     recorded_at: Mapped[datetime] = mapped_column(
         TIMESTAMP_TZ, default=utc_now, server_default=NOW
     )
+
+
+class AssignmentRow(Base):
+    __tablename__ = "assignments"
+    __table_args__ = (
+        CheckConstraint("mode IN ('official', 'practice')", name="ck_assignments_mode"),
+        CheckConstraint(
+            "status IN ('generating', 'complete', 'incomplete', 'failed')",
+            name="ck_assignments_status",
+        ),
+        CheckConstraint(
+            "validation_status IN ('pending', 'passed', 'blocked')",
+            name="ck_assignments_validation_status",
+        ),
+        CheckConstraint(
+            "retrieval_architecture IN ('vector', 'hybrid', 'lightrag', 'graphrag')",
+            name="ck_assignments_architecture",
+        ),
+        CheckConstraint(
+            "status <> 'complete' OR validation_status = 'passed'",
+            name="ck_assignments_complete_passed",
+        ),
+        CheckConstraint(
+            "status <> 'incomplete' OR validation_status = 'blocked'",
+            name="ck_assignments_incomplete_blocked",
+        ),
+        Index("idx_assignments_owner_created", "owner_id", "created_at"),
+    )
+
+    assignment_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    course_id: Mapped[str] = mapped_column(String(64), ForeignKey("courses.course_id"))
+    owner_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.user_id"))
+    mode: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    validation_status: Mapped[str] = mapped_column(String(16), default="pending")
+    retrieval_architecture: Mapped[str] = mapped_column(String(20))
+    configuration: Mapped[dict[str, Any]] = mapped_column(JSON_DOCUMENT)
+    title: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[list[Any]] = mapped_column(JSON_DOCUMENT, default=list)
+    issues: Mapped[list[Any]] = mapped_column(JSON_DOCUMENT, default=list)
+    generation: Mapped[dict[str, Any]] = mapped_column(JSON_DOCUMENT, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP_TZ, default=utc_now, server_default=NOW
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP_TZ, default=utc_now, server_default=NOW
+    )
+
+
+class AssignmentSectionRow(Base):
+    __tablename__ = "assignment_sections"
+    __table_args__ = (
+        CheckConstraint(
+            "section_key IN ('title', 'prerequisites', 'objectives', "
+            "'environment_and_tools', 'tasks', 'submission_requirements', "
+            "'assessment_rubric')",
+            name="ck_assignment_sections_key",
+        ),
+        CheckConstraint("position >= 0", name="ck_assignment_sections_position"),
+        UniqueConstraint(
+            "assignment_id",
+            "section_key",
+            "position",
+            name="uq_assignment_sections_slot",
+        ),
+        Index(
+            "idx_assignment_sections_assignment",
+            "assignment_id",
+            "section_key",
+            "position",
+        ),
+    )
+
+    section_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    assignment_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("assignments.assignment_id", ondelete="CASCADE")
+    )
+    section_key: Mapped[str] = mapped_column(String(32))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    content: Mapped[dict[str, Any]] = mapped_column(JSON_DOCUMENT)
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP_TZ, default=utc_now, server_default=NOW
+    )
+
+
+class GeneratedClaimRow(Base):
+    __tablename__ = "generated_claims"
+    __table_args__ = (
+        CheckConstraint(
+            "claim_type IN ('technical', 'mandatory_requirement', 'other')",
+            name="ck_generated_claims_type",
+        ),
+        CheckConstraint(
+            "support_status IN ('pending', 'supported', 'contradicted', 'unsupported')",
+            name="ck_generated_claims_support",
+        ),
+        Index("idx_claims_section", "section_id"),
+    )
+
+    claim_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    section_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("assignment_sections.section_id", ondelete="CASCADE")
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    claim_text: Mapped[str] = mapped_column(Text)
+    claim_type: Mapped[str] = mapped_column(String(32))
+    support_status: Mapped[str] = mapped_column(String(16))
+    is_mandatory: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP_TZ, default=utc_now, server_default=NOW
+    )
+
+
+class ClaimEvidenceRow(Base):
+    __tablename__ = "claim_evidence"
+    __table_args__ = (
+        CheckConstraint(
+            "relation IN ('supports', 'contradicts', 'context')",
+            name="ck_claim_evidence_relation",
+        ),
+        UniqueConstraint(
+            "claim_id", "evidence_label", "relation", name="uq_claim_evidence_link"
+        ),
+        Index("idx_claim_evidence_chunk", "chunk_id"),
+    )
+
+    evidence_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    claim_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("generated_claims.claim_id", ondelete="CASCADE")
+    )
+    # SET NULL: re-indexing a document replaces its fragments; the link then
+    # shows that its source no longer resolves instead of silently passing (NFR-10).
+    chunk_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("document_chunks.chunk_id", ondelete="SET NULL")
+    )
+    evidence_label: Mapped[str] = mapped_column(String(16))
+    relation: Mapped[str] = mapped_column(String(16), default="supports")

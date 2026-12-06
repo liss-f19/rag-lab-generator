@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Select, delete, func, select
+from sqlalchemy import Select, case, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -44,7 +44,7 @@ class SqlUserRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._sessions = session_factory
 
-    def add_user(self, user: User) -> None:
+    def add_user(self, user: User, password_hash: str | None = None) -> None:
         with self._sessions.begin() as session:
             session.add(
                 UserRow(
@@ -52,6 +52,7 @@ class SqlUserRepository:
                     email=user.email,
                     display_name=user.display_name,
                     user_role=str(user.role),
+                    password_hash=password_hash,
                 )
             )
 
@@ -64,6 +65,20 @@ class SqlUserRepository:
         with self._sessions() as session:
             row = session.scalars(select(UserRow).where(UserRow.email == email)).first()
             return _user(row) if row else None
+
+    def get_password_hash(self, email: str) -> tuple[User, str | None] | None:
+        with self._sessions() as session:
+            row = session.scalars(select(UserRow).where(UserRow.email == email)).first()
+            return (_user(row), row.password_hash) if row else None
+
+    def set_password_hash(self, user_id: UUID, password_hash: str) -> None:
+        with self._sessions.begin() as session:
+            row = session.get(UserRow, user_id)
+            if row is None:
+                raise NotFoundError(
+                    "User not found.", details={"user_id": str(user_id)}
+                )
+            row.password_hash = password_hash
 
 
 def _user(row: UserRow) -> User:
@@ -217,6 +232,38 @@ class SqlDocumentRepository:
                 )
             ).all()
             return {row.chunk_id: _chunk(row) for row in rows}
+
+    def list_courses(self) -> list[dict[str, Any]]:
+        """Courses with their number of documents and indexed documents."""
+        # pylint: disable-next=not-callable,assignment-from-no-return
+        indexed = func.sum(
+            case((SourceDocumentRow.ingestion_status == "indexed", 1), else_=0)
+        )
+        documents = func.count(SourceDocumentRow.document_id)  # pylint: disable=not-callable
+        with self._sessions() as session:
+            rows = session.execute(
+                select(CourseRow.course_id, CourseRow.name, documents, indexed)
+                .select_from(CourseRow)
+                .join(
+                    KnowledgeBaseRow, KnowledgeBaseRow.course_id == CourseRow.course_id
+                )
+                .join(
+                    SourceDocumentRow,
+                    SourceDocumentRow.knowledge_base_id
+                    == KnowledgeBaseRow.knowledge_base_id,
+                )
+                .group_by(CourseRow.course_id, CourseRow.name)
+                .order_by(CourseRow.course_id)
+            ).all()
+            return [
+                {
+                    "course_id": course_id,
+                    "name": name,
+                    "documents": int(count or 0),
+                    "indexed": int(done or 0),
+                }
+                for course_id, name, count, done in rows
+            ]
 
 
 def _ensure_knowledge_base(
