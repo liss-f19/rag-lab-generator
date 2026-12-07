@@ -566,6 +566,24 @@ Do not manually edit `uv.lock`.
 
 ## 15. Useful commands
 
+The root `Makefile` provides shortcuts for common tasks:
+
+``` bash
+make install   # sync Python and web dependencies
+make test      # run unit tests
+make lint      # run all pre-commit checks
+make build     # build the Docker image
+make up        # start the Docker Compose stack
+make down      # stop the stack, including the optional Ollama service
+make logs      # follow Docker Compose logs
+make api       # run the API locally
+make worker    # run the worker locally
+make web       # run the Vite development server
+```
+
+Configure `.env` and the required services as described above before starting
+the application. `make down` preserves the named volumes.
+
 ### Install/sync dependencies
 
 ``` bash
