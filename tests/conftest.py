@@ -25,6 +25,7 @@ from rag_lab_generator.domain.models import (
 )
 from rag_lab_generator.infrastructure.db import create_db_engine
 from rag_lab_generator.infrastructure.embeddings import HashingEmbeddingClient
+from rag_lab_generator.infrastructure.fake_llm import FakeLanguageModel
 from rag_lab_generator.infrastructure.orm import Base
 from rag_lab_generator.infrastructure.queue import InlineJobQueue
 from tests.fakes import InMemoryVectorIndex, RecordingQueue
@@ -44,6 +45,7 @@ def make_settings(tmp_path: Path, **overrides: object) -> Settings:
         "chunk_max_chars": 400,
         "chunk_overlap_chars": 50,
         "max_upload_bytes": 64 * 1024,
+        "llm_provider": "fake",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]
@@ -112,9 +114,11 @@ def build_environment(tmp_path: Path, *, inline: bool = True) -> AppEnvironment:
             settings,
             documents=container.documents,
             jobs=container.jobs,
+            assignments=container.assignments,
             files=container.files,
             index=index,
             embedder=HashingEmbeddingClient(settings.hashing_dimensions),
+            llm=FakeLanguageModel(),
         )
     )
     return AppEnvironment(container=container, index=index, queue=queue)

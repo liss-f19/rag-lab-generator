@@ -80,3 +80,14 @@ RetrievalUser = Annotated[
         require_roles(UserRole.INSTRUCTOR, UserRole.RESEARCHER, UserRole.ADMINISTRATOR)
     ),
 ]
+GenerationUser = Annotated[
+    User,
+    Depends(
+        require_roles(
+            UserRole.INSTRUCTOR,
+            UserRole.STUDENT,
+            UserRole.RESEARCHER,
+            UserRole.ADMINISTRATOR,
+        )
+    ),
+]

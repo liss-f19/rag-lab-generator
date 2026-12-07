@@ -203,6 +203,7 @@ class HealthOut(BaseModel):
     status: Literal["ok", "degraded"]
     version: str
     checks: dict[str, str]
+    models: dict[str, str] = Field(default_factory=dict)
 
 
 def job_status_url(job_id: UUID) -> str:

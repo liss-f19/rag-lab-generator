@@ -44,6 +44,30 @@ jobs:
       - name: Build Docker image
         run: docker build -t rag-lab-generator .
 
+  web:
+    name: web client
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check and build
+        run: npm run build
+
   integration:
     name: integration (PostgreSQL, Redis)
     runs-on: ubuntu-latest
@@ -110,6 +134,7 @@ jobs:
             echo "TOKEN_SIGNING_KEY=$(openssl rand -hex 32)"
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
             echo "EMBEDDING_PROVIDER=hashing"
+            echo "LLM_PROVIDER=fake"
           } > .env
 
       - name: Start the stack

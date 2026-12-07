@@ -33,6 +33,14 @@ def health(container: ContainerDep, response: Response) -> HealthOut:
     healthy = all(value == "ok" for value in checks.values())
     if not healthy:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    settings = container.settings
+    models = {
+        "embedding": f"{settings.embedding_provider}:{settings.embedding_model}",
+        "generation": f"{settings.llm_provider}:{settings.llm_model}",
+    }
     return HealthOut(
-        status="ok" if healthy else "degraded", version=__version__, checks=checks
+        status="ok" if healthy else "degraded",
+        version=__version__,
+        checks=checks,
+        models=models,
     )

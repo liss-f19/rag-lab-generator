@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from uuid import UUID
 
 from redis import Redis
 from rq import Queue
 
 JOB_ENTRY_POINT = "rag_lab_generator.worker.run_job"
+logger = logging.getLogger(__name__)
+
+
+def _log_failure(future: Future[object]) -> None:
+    error = future.exception()
+    if error is not None:
+        logger.error(
+            "Background job crashed before it could record a state", exc_info=error
+        )
 
 
 class RQJobQueue:
@@ -35,17 +46,29 @@ class RQJobQueue:
 
 
 class InlineJobQueue:
-    """Runs the job immediately in the calling process.
+    """Runs jobs in the API process, for local development without Redis and tests.
 
-    For local development without Redis and for tests. In this mode the API
-    process also opens the vector store, so no separate worker may run.
+    With background=True jobs run one at a time on a single thread, so a
+    request returns 202 at once and the client polls the job, as with the RQ
+    worker; with background=False (tests) the job finishes before enqueue
+    returns. In this mode the API process opens the vector store, so no
+    separate worker may run.
     """
 
-    def __init__(self, run: Callable[[UUID], object]) -> None:
+    def __init__(self, run: Callable[[UUID], object], background: bool = False) -> None:
         self._run = run
+        self._executor = (
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="inline-jobs")
+            if background
+            else None
+        )
 
     def enqueue(self, job_id: UUID) -> None:
-        self._run(job_id)
+        if self._executor is None:
+            self._run(job_id)
+        else:
+            future = self._executor.submit(self._run, job_id)
+            future.add_done_callback(_log_failure)
 
     def ping(self) -> None:
         return None

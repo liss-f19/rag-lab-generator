@@ -16,10 +16,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from rag_lab_generator.application.jobs import QueueUnavailableError
 from rag_lab_generator.domain.errors import (
+    AuthenticationError,
+    ConflictError,
     DocumentTooLargeError,
     DomainError,
     EmbeddingError,
     ExtractionError,
+    GenerationError,
     InvalidRequestError,
     NotFoundError,
     UnsupportedDocumentFormatError,
@@ -38,6 +41,9 @@ _DOMAIN_STATUS: list[tuple[type[DomainError], int]] = [
     (InvalidRequestError, 422),
     (QueueUnavailableError, 503),
     (EmbeddingError, 502),
+    (GenerationError, 502),
+    (ConflictError, 409),
+    (AuthenticationError, 401),
 ]
 
 _HTTP_CODES = {

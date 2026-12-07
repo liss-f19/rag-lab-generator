@@ -11,7 +11,9 @@ import pytest
 from sqlalchemy import create_engine
 
 from rag_lab_generator import cli, worker
+from rag_lab_generator.application.auth import verify_password
 from rag_lab_generator.config import get_settings
+from rag_lab_generator.container import build_container
 from rag_lab_generator.infrastructure.orm import Base
 from rag_lab_generator.infrastructure.security import TokenService
 from tests.conftest import SIGNING_KEY, set_environment_variables
@@ -45,6 +47,20 @@ def test_create_user_prints_a_valid_token(capsys: pytest.CaptureFixture[str]) ->
 
     with pytest.raises(SystemExit):
         cli.main(["create-user", "--email", "anna@pw.edu.pl", "--role", "student"])
+
+
+@pytest.mark.usefixtures("sqlite_environment")
+def test_create_user_sets_a_password(capsys: pytest.CaptureFixture[str]) -> None:
+    base = ["create-user", "--email", "Anna@PW.edu.pl", "--role", "instructor"]
+    cli.main(base)
+    created = json.loads(capsys.readouterr().out)
+    users = build_container(get_settings()).users
+    assert users.get_password_hash("anna@pw.edu.pl")[1] is None
+
+    cli.main([*base, "--password", "long-enough-secret"])
+    assert json.loads(capsys.readouterr().out)["user_id"] == created["user_id"]
+    _, stored = users.get_password_hash("anna@pw.edu.pl")
+    assert verify_password("long-enough-secret", stored)
 
 
 def test_cli_dispatches_server_commands(monkeypatch: pytest.MonkeyPatch) -> None:

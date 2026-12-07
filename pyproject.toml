@@ -8,6 +8,7 @@ dependencies = [
     "alembic>=1.20.1",
     "chromadb>=1.5.9",
     "fastapi>=0.163.1",
+    "httpx>=0.28.1",
     "openai>=3.51.0",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
@@ -53,8 +54,8 @@ disable = [
 ]
 
 [tool.pylint.similarities]
-# Response models mirror domain entities field by field.
-min-similarity-lines = 6
+# Response models and ORM rows mirror domain entities field by field.
+min-similarity-lines = 8
 ignore-imports = true
 
 [tool.pytest.ini_options]

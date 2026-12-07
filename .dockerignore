@@ -23,3 +23,7 @@ build
 .idea
 .vscode
 .DS_Store
+
+web/node_modules
+data
+web/dist
