@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, hasToken, setToken, setUnauthorizedHandler } from "./api";
-import { Badge, Spinner } from "./components";
+import { Badge, Brand, Spinner } from "./components";
 import { navigate, useHashRoute } from "./hooks";
 import { AssignmentView } from "./pages/AssignmentView";
 import { Assignments } from "./pages/Assignments";
@@ -54,42 +54,50 @@ export function App() {
   else if (page === "search" && user.role !== "student") content = <Search />;
   else content = <Generate health={health} />;
 
+  const signOut = () => {
+    setToken(null);
+    setUser(null);
+    navigate("/generate");
+  };
+
   return (
     <div className="shell">
-      <nav className="sidebar">
-        <div className="brand">
-          <span className="brand-mark">RAG</span>
-          <span>Lab Generator</span>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Brand />
+          <span className="spacer" />
+          <div className="user-box">
+            <b>{user.display_name}</b>
+            <div className="user-role">{user.role}</div>
+          </div>
+          <button className="button button-small" onClick={signOut}>Sign out</button>
         </div>
-        <ul className="nav">
+      </header>
+      <nav className="tabs" aria-label="Main">
+        <ul>
           {nav.filter((item) => item.show).map((item) => (
             <li key={item.key}>
               <a href={`#/${item.key}`} className={page === item.key ? "active" : ""}>{item.label}</a>
             </li>
           ))}
         </ul>
-        <div className="sidebar-foot">
-          {health && (
-            <div className="models">
-              <p><Badge tone={health.status === "ok" ? "ok" : "bad"}>{health.status}</Badge></p>
-              <p className="small">LLM: {health.models.generation}</p>
-              <p className="small">Embeddings: {health.models.embedding}</p>
-            </div>
-          )}
-          <p className="small"><b>{user.display_name}</b><br />{user.role}</p>
-          <button
-            className="button button-small"
-            onClick={() => {
-              setToken(null);
-              setUser(null);
-              navigate("/generate");
-            }}
-          >
-            Sign out
-          </button>
-        </div>
       </nav>
       <main className="main">{content}</main>
+      <footer className="footer">
+        <div className="footer-inner">
+          {health ? (
+            <>
+              <span>System <Badge tone={health.status === "ok" ? "ok" : "bad"}>{health.status}</Badge></span>
+              <span>LLM: <b>{health.models.generation}</b></span>
+              <span>Embeddings: <b>{health.models.embedding}</b></span>
+            </>
+          ) : (
+            <span>System status unavailable</span>
+          )}
+          <span className="spacer" />
+          <span>RAG Lab Generator · diploma project</span>
+        </div>
+      </footer>
     </div>
   );
 }

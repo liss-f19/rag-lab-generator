@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, setToken } from "../api";
-import { ErrorBox, Field, Spinner } from "../components";
+import { Brand, ErrorBox, Field, Spinner } from "../components";
 import type { User } from "../types";
 
 export function Login({ onLogin }: { onLogin: (user: User) => void }) {
@@ -26,29 +26,34 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
 
   return (
     <div className="login">
-      <form className="login-card" onSubmit={submit}>
-        <div className="brand brand-large">
-          <span className="brand-mark">RAG</span>
-          <span>Lab Generator</span>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Brand />
         </div>
-        <p className="muted">Laboratory assignments grounded in your course materials.</p>
-        <Field label="E-mail">
-          <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        </Field>
-        <Field label="Password">
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </Field>
-        <ErrorBox message={error} />
-        <button className="button button-primary" type="submit" disabled={busy}>
-          {busy ? <Spinner /> : null} Sign in
-        </button>
-      </form>
+      </header>
+      <div className="login-body">
+        <form className="login-card" onSubmit={submit}>
+          <h1>Sign in</h1>
+          <p className="muted small">Laboratory assignments grounded in the course materials.</p>
+          <Field label="E-mail">
+            <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </Field>
+          <Field label="Password">
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </Field>
+          <ErrorBox message={error} />
+          <button className="button button-primary" type="submit" disabled={busy}>
+            {busy ? <Spinner /> : null} Sign in
+          </button>
+          <p className="login-note">Accounts are created by the course administrator.</p>
+        </form>
+      </div>
     </div>
   );
 }

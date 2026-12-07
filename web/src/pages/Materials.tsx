@@ -86,7 +86,7 @@ export function Materials() {
             <button className="button button-small" onClick={() => reindex(course.course_id)}>Re-index course</button>
           </div>
         ))}
-        <form className="card form" onSubmit={upload}>
+        <form className="card form span-2" onSubmit={upload}>
           <h2>Upload</h2>
           <input type="file" multiple accept=".md,.markdown,.txt,.html,.htm,.pdf" onChange={(e) => setFiles(e.target.files)} />
           <div className="row">

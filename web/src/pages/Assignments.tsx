@@ -14,13 +14,13 @@ export function Assignments() {
 
   return (
     <div className="page">
-      <header className="page-head head-row">
-        <div>
-          <p className="eyebrow">Library</p>
+      <header className="page-head">
+        <p className="eyebrow">Library</p>
+        <div className="head-row">
           <h1>Assignments</h1>
+          <span className="spacer" />
+          <button className="button button-primary" onClick={() => navigate("/generate")}>New assignment</button>
         </div>
-        <span className="spacer" />
-        <button className="button button-primary" onClick={() => navigate("/generate")}>New assignment</button>
       </header>
       <ErrorBox message={error} />
       {items === null && !error && <p><Spinner /> Loading…</p>}
@@ -35,9 +35,9 @@ export function Assignments() {
               <tr key={item.assignment_id} onClick={() => navigate(`/assignments/${item.assignment_id}`)}>
                 <td><b>{item.title}</b></td>
                 <td className="muted">{item.topic}</td>
-                <td>{item.course_id}</td>
+                <td className="nowrap">{item.course_id}</td>
                 <td><Badge tone={statusTone(item.status)}>{item.status}</Badge> {item.mode === "practice" && <Badge tone="muted">practice</Badge>}</td>
-                <td className="muted">{new Date(item.created_at).toLocaleString()}</td>
+                <td className="muted nowrap">{new Date(item.created_at).toLocaleString()}</td>
               </tr>
             ))}
           </tbody>

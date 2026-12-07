@@ -2,6 +2,18 @@ import type { ReactNode } from "react";
 import { useElapsed } from "./hooks";
 import type { Job, JobLog } from "./types";
 
+export function Brand() {
+  return (
+    <div className="brand">
+      <span className="brand-mark">RAG</span>
+      <span className="brand-name">
+        Lab Generator
+        <span className="brand-sub">Laboratory assignments from course materials</span>
+      </span>
+    </div>
+  );
+}
+
 export function Badge({ tone, children }: { tone: "ok" | "warn" | "bad" | "info" | "muted"; children: ReactNode }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
