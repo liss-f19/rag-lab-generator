@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 from rag_lab_generator.domain.assignments import AssignmentConfiguration, EvidenceRef
 
-PROMPT_VERSION = "assignment-v1"
+PROMPT_VERSION = "assignment-v2"
 
 SYSTEM_PROMPT = """You write laboratory assignments for a university Operating Systems course.
 
@@ -17,10 +17,15 @@ system calls, tools or requirements that the evidence does not contain.
 fragments it is based on, by their labels, for example ["E2", "E5"].
 3. Task requirements and environment/tools are mandatory requirements: each must cite at \
 least one fragment marked PRIMARY.
-4. If the evidence does not support something, leave it out instead of guessing.
+4. If the evidence does not support an item, leave that item out instead of guessing. Every \
+section still needs at least one supported item; for prerequisites, name the concepts or \
+earlier tutorials that the fragments build on.
 5. Write the assignment in English, in the style of the course's own lab tasks: a short \
 story-like task description, then stages that build on each other, each with points.
-6. Answer only with JSON that matches the given schema."""
+6. Submission requirements say what students hand in for these tasks and which general \
+course rules it must meet, such as compulsory compiler flags. Cite the fragments that state \
+those rules. Do not invent deadlines, file names or upload systems.
+7. Answer only with JSON that matches the given schema."""
 
 
 def _evidence_block(evidence: Sequence[EvidenceRef]) -> str:

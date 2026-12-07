@@ -17,6 +17,8 @@
 \usepackage{amsmath}
 \numberwithin{equation}{chapter}
 \usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta}
 
 
 \usepackage{titlesec}
@@ -234,25 +236,25 @@ edukacyjne, grafy wiedzy.
 \TOCEntry[1em]{1.2 Information Retrieval and Closed-Domain Knowledge Sources}{4}
 \TOCEntry[1em]{1.3 Retrieval-Augmented Generation: Components and Design Patterns}{4}
 \TOCEntry[1em]{1.4 Retrieval Approaches: Lexical, Dense, Hybrid, and Reranking}{5}
-\TOCEntry[1em]{1.5 Graph-Based, Adaptive, Agentic, and Multimodal RAG}{6}
-\TOCEntry[1em]{1.6 Remarks and Conclusions}{7}
+\TOCEntry[1em]{1.5 Graph-Based, Adaptive, Agentic, and Multimodal RAG}{7}
+\TOCEntry[1em]{1.6 Remarks and Conclusions}{8}
 
-\TOCEntry{2 Principles of Corpus Preparation and Evaluation for RAG Systems}{9}
-\TOCEntry[1em]{2.1 Corpus Boundaries, Source Authority, and Knowledge-Base Separation}{9}
-\TOCEntry[1em]{2.2 Document Processing, Metadata, Segmentation, and Indexing}{10}
-\TOCEntry[1em]{2.3 Benchmark Design and Evaluation Measures}{11}
-\TOCEntry[1em]{2.4 Claim Validation, Reproducibility, and Architecture-Selection Criteria}{14}
-\TOCEntry[1em]{2.5 Remarks and Conclusions}{17}
+\TOCEntry{2 Principles of Corpus Preparation and Evaluation for RAG Systems}{10}
+\TOCEntry[1em]{2.1 Corpus Boundaries, Source Authority, and Knowledge-Base Separation}{10}
+\TOCEntry[1em]{2.2 Document Processing, Metadata, Segmentation, and Indexing}{11}
+\TOCEntry[1em]{2.3 Benchmark Design and Evaluation Measures}{12}
+\TOCEntry[1em]{2.4 Claim Validation, Reproducibility, and Architecture-Selection Criteria}{17}
+\TOCEntry[1em]{2.5 Remarks and Conclusions}{20}
 
-\TOCEntry{3 Design and Implementation of the Assignment Generation Application}{20}
-\TOCEntry[1em]{3.1 Requirements, System Architecture, and Operating Systems Case Study}{20}
+\TOCEntry{3 Design and Implementation of the Assignment Generation Application}{21}
+\TOCEntry[1em]{3.1 Requirements, System Architecture, and Operating Systems Case Study}{21}
 \TOCEntry[1em]{3.2 Corpus Preparation, Ingestion, Storage, and Metadata Management}{23}
-\TOCEntry[1em]{3.3 Segmentation, Indexing, and Retrieval Architecture Implementation}{25}
-\TOCEntry[1em]{3.4 Assignment Generation, Evidence Linking, Validation, and Web Application}{27}
-\TOCEntry[1em]{3.5 Remarks and Conclusions}{29}
+\TOCEntry[1em]{3.3 Segmentation, Indexing, and Retrieval Architecture Implementation}{24}
+\TOCEntry[1em]{3.4 Assignment Generation, Evidence Linking, Validation, and Web Application}{26}
+\TOCEntry[1em]{3.5 Remarks and Conclusions}{30}
 
-\TOCEntry{4 Experimental Evaluation and Architecture Selection}{30}
-\TOCEntry[1em]{4.1 Experimental Protocol, Held-Out Benchmark, and Assessment Procedure}{30}
+\TOCEntry{4 Experimental Evaluation and Architecture Selection}{32}
+\TOCEntry[1em]{4.1 Experimental Protocol, Held-Out Benchmark, and Assessment Procedure}{32}
 \TOCEntry[1em]{4.2 Retrieval, Evidence-Grounding, and Assignment-Quality Results}{33}
 \TOCEntry[1em]{4.3 Claim-Validation, Unsupported-Request, and Conflict-Handling Results}{36}
 \TOCEntry[1em]{4.4 Operational Evaluation and Comparative Analysis}{38}
@@ -770,16 +772,439 @@ Validation provides a further safeguard but must itself be assessed against inde
 Finally, reproducible configurations, preserved run records, and strict separation of development, selection, and held-out evaluation reduce the risk of misleading comparisons. Architecture selection should prioritize grounding, factual correctness, and learning-outcome alignment before operational convenience. These principles provide the methodological basis for the application design in Chapter~3 and the experimental evaluation in Chapter~4; they do not constitute experimental results or establish that any architecture is already suitable for deployment.
 
 \chapter{Design and Implementation of the Assignment Generation Application}
+% =================================================
+% NOTE FOR THE AUTHORS (not printed)
+% This chapter describes the TARGET system. Lines starting with "% IMPL:" mark
+% behaviour that the repository does not yet provide (checked on 07.12.2026).
+% Before submission, implement each marked item or change the text.
+%   grep -n "% IMPL:" thesis.tex
+% =================================================
+
+This chapter applies the principles of Chapter~2 to a working design. It presents the requirements and the Operating Systems case study, follows a document from upload to searchable evidence, and then follows an assignment request from retrieval to an approved and exported assignment. Numerical settings given here are configuration values, not evaluation results. Parameters that affect quality are tuned on development requests and frozen before the experiments of Chapter~4.
+
 \section{Requirements, System Architecture, and Operating Systems Case Study}
-\textit{To be completed.}
+
+The application supports an instructor who prepares a laboratory assignment from approved course materials. Its central requirement is that an assignment is presented as complete only if every mandatory requirement can be traced to primary-course evidence that supports it. This requirement shaped the architecture more strongly than text generation itself: most components exist to select, preserve, check, or display evidence.
+
+\par\medskip
+\textbf{Requirements and User Roles}\par\nobreak
+
+Table~\ref{tab:requirements-design} groups the principal requirements and names the design decision that addresses each group. The non-functional requirements add access control, safe failure, persistence across restarts, reproducible experiment records, and deployment without changes to source code.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Principal requirements and the corresponding design decisions.}
+    \label{tab:requirements-design}
+    \begin{tabular}{p{0.30\linewidth} p{0.62\linewidth}}
+        \hline
+        \textbf{Requirement} & \textbf{Design decision} \\
+        \hline
+        Closed, traceable corpus & Retrieval reads only local knowledge bases; every fragment keeps its document identifier, location, and original text. \\
+        Source authority & Primary and supplementary evidence are retrieved separately and checked again during validation. \\
+        Configurable assignments & A structured request controls retrieval, generation, and outcome-coverage checks. \\
+        Comparable architectures & Four retrieval strategies implement one interface and share all other pipeline stages. \\
+        Evidence-grounded output & Each claim cites retrieved fragments; staged validation decides whether the assignment is complete. \\
+        Abstention & Missing or conflicting evidence produces a structured, incomplete result instead of an assignment. \\
+        Instructor control & Sections can be edited or regenerated; every change creates a new version that is validated again. \\
+        \hline
+    \end{tabular}
+\end{table}
+
+Four roles are distinguished. Instructors manage materials and create official assignments. Students may generate private practice assignments, which never become official course material. Researchers run retrieval experiments and benchmark evaluations. Administrators manage the installation and can perform all operations. The role is read from the database for every request, so a change of permissions takes effect immediately.
+
+\par\medskip
+\textbf{System Architecture}\par\nobreak
+
+The system consists of a web client, an application programming interface (API), and a background worker, supported by four local data stores and a local model service. Figure~\ref{fig:system-architecture} shows these elements. The API, written in Python with FastAPI, handles authentication, validates requests, and serves the React client. Ingestion, indexing, retrieval, generation, and evaluation can take from seconds to minutes; they therefore run as jobs in the worker. The API places a job in a Redis queue and immediately returns its identifier, which the client uses to display progress.
+
+\begin{figure}[htbp]
+    \centering
+    \resizebox{0.94\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\small,
+        box/.style={draw, align=center, minimum height=11mm, text width=38mm},
+        store/.style={draw, rounded corners=3mm, align=center, minimum height=11mm, text width=31mm, fill=gray!12},
+        flow/.style={-{Latex[length=2mm]}},
+        lab/.style={font=\footnotesize, fill=white, inner sep=1.5pt}
+    ]
+        \node[box] (web) at (0,0) {\textbf{Web client}\\React, TypeScript};
+        \node[box] (api) at (6.3,0) {\textbf{API}\\FastAPI};
+        \node[store] (redis) at (12.6,0) {\textbf{Redis}\\job queue};
+        \node[store] (files) at (0,-2.8) {\textbf{File storage}\\original sources};
+        \node[store] (pg) at (6.3,-2.8) {\textbf{PostgreSQL}\\records, fragments};
+        \node[box] (worker) at (12.6,-2.8) {\textbf{Worker}\\pipeline and experiments};
+        \node[store, text width=37mm] (index) at (6.3,-5.4) {\textbf{Search indexes}\\vector, BM25, graph};
+        \node[store] (llm) at (12.6,-5.4) {\textbf{Ollama}\\local models};
+        \draw[flow, <->] (web) -- node[lab, above] {HTTP, JSON} (api);
+        \draw[flow] (api) -- node[lab, above] {enqueue} (redis);
+        \draw[flow] (redis) -- node[lab] {job} (worker);
+        \draw[flow] (api) -- (files.north east);
+        \draw[flow, <->] (api) -- (pg);
+        \draw[flow, <->] (worker) -- (pg);
+        \draw[flow, <->] (worker.south west) -- (index.north east);
+        \draw[flow, <->] (worker) -- (llm);
+        \draw[flow] (files.south) -- ++(0,-0.65) -| ([xshift=-8mm]worker.south);
+    \end{tikzpicture}}
+    \caption{Processes and data stores of the application. Only the worker accesses the search indexes and the language models.}
+    \label{fig:system-architecture}
+\end{figure}
+
+PostgreSQL is the system of record. It stores users, documents, fragments, assignments, evidence links, jobs, and experiment results. Search indexes are derived data and can be rebuilt from PostgreSQL and the original files. The worker is the only process that opens the embedded indexes, which avoids concurrent writes to their local storage. The services are started together with Docker Compose, and their data are kept in persistent volumes.
+
+The code is divided into four layers. The \textit{domain} layer contains entities and the source-authority policy and depends on no external library. The \textit{application} layer implements use cases. The \textit{infrastructure} layer contains adapters for databases, indexes, and models, while the \textit{interface} layer contains the HTTP API and command-line tools. Use cases depend on abstract ports rather than on specific products. In particular, every retrieval architecture implements the same \texttt{RetrievalStrategy} port. Replacing vector RAG with GraphRAG therefore does not alter the prompt, output schema, or validator, which is a precondition for attributing observed differences to retrieval.
+
+Embeddings are produced by the multilingual BGE-M3 model \cite{Chen2024}, and assignments are generated by the seven-billion-parameter Qwen2.5 model \cite{Qwen2024}. Both run locally through Ollama. Course materials consequently remain on the institution's computer, and a change in an external service cannot alter an experiment. The disadvantage is that a model of this size is less capable than large hosted models and follows complex instructions less reliably. Constrained output and independent validation are therefore necessary parts of the design.
+
+\par\medskip
+\textbf{Operating Systems Case Study}\par\nobreak
+
+The primary knowledge base contains 50 English-language Markdown documents from the two-semester Operating Systems laboratory course. They cover the filesystem, processes and signals, threads, synchronization, pipes and FIFOs, message queues, shared memory, sockets, and datagram protocols. Table~\ref{tab:corpus-composition} shows the composition of the collection after segmentation with the settings described in Section~3.3.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Composition of the primary knowledge base after segmentation.}
+    \label{tab:corpus-composition}
+    \begin{tabular}{l r r r}
+        \hline
+        \textbf{Document type} & \textbf{Documents} & \textbf{Fragments} & \textbf{Share of fragments} \\
+        \hline
+        Tutorials & 9 & 312 & 50.6\,\% \\
+        Sample tasks & 29 & 216 & 35.1\,\% \\
+        Laboratory tasks & 10 & 86 & 14.0\,\% \\
+        Test tasks & 2 & 2 & 0.3\,\% \\
+        \hline
+        Total & 50 & 616 & 100.0\,\% \\
+        \hline
+    \end{tabular}
+\end{table}
+
+The composition influences retrieval. Tutorials form only 18\,\% of the documents but provide about half of all fragments. They explain techniques, whereas laboratory and sample tasks show how the course formulates requirements, stages, and expected program behaviour. A useful assignment normally needs both kinds of evidence. The same distinction creates a risk: copying an existing sample task would produce well-supported but unoriginal output. Existing tasks are therefore used as evidence of permitted techniques and conventions, and similarity to them is checked before completion.
+% IMPL: similarity check against existing tasks (near-copy warning).
+
+% IMPL: the supplementary knowledge base is empty; collect the Programming 1
+% materials, confirm permission to use them, and add their counts here.
+The supplementary knowledge base contains approved materials from the preceding programming course. The introductory laboratory itself refers students to that course for basic C skills such as dynamic allocation and string parsing. These materials can explain prerequisites or support hints, but they cannot introduce a compulsory tool into an Operating Systems assignment.
+
+The case study also shows why scope must accompany authority. The introductory laboratory instructs students to follow POSIX standards rather than write Linux-specific code, while a later tutorial teaches \texttt{epoll}, which is a Linux interface. Both documents are primary sources. The later material is best understood as an exception limited to one topic, but similarity search cannot establish this. Such cases are recorded in the corpus manifest with an instructor decision on their scope.
+
 \section{Corpus Preparation, Ingestion, Storage, and Metadata Management}
-\textit{To be completed.}
+
+Corpus preparation converts approved files into searchable evidence without losing the connection to their origin. The process has three levels: the unchanged original file, text fragments stored in PostgreSQL, and indexes derived from those fragments. Only the first two levels can serve as evidence.
+
+\par\medskip
+\textbf{Upload and Text Extraction}\par\nobreak
+
+An instructor uploads a PDF, HTML, TXT, or Markdown file and assigns it to a course and knowledge base. The API checks the file size, extension, and, for PDF, the file signature. It then stores the file under a generated name, records its SHA-256 checksum, and queues an ingestion job. The document moves through the states \textit{queued}, \textit{processing}, and \textit{indexed}, or ends as \textit{failed} with an explanation that the instructor can act on. A failed document is never available for retrieval.
+
+Each format has its own extractor, but all extractors return the same structure: a text block with a heading path or page number.
+
+\begin{itemize}
+    \item \textit{Markdown} is divided at headings. Fenced code blocks remain intact, so a comment beginning with \texttt{\#} inside a shell example is not mistaken for a heading.
+    \item \textit{HTML} is divided at heading elements. Scripts and styles are removed, while the whitespace of preformatted code is preserved.
+    \item \textit{PDF} is extracted page by page to retain page numbers. Encrypted, damaged, and text-free files are rejected with an appropriate message; optical character recognition is outside the scope of the application.
+    \item \textit{TXT} is read as UTF-8 and has no internal location other than its position in the document.
+\end{itemize}
+
+Normalization is deliberately limited to character encoding, line endings, trailing spaces, and repeated blank lines. More aggressive cleaning could remove command options or indentation that carry technical meaning.
+
+\par\medskip
+\textbf{Metadata and Course Stage}\par\nobreak
+
+Each document has a required course and knowledge-base role. Document type, topic, version, learning outcomes, difficulty, authority level, and course stage are recorded where known. Missing values remain empty rather than being guessed by a language model. Metadata are stored once, at document level, and fragments refer to their document. A correction is consequently effective for the next query without rebuilding the indexes.
+
+% IMPL: course_stage metadata and the stage filter in retrieval.
+Course stage requires special attention because it protects students from requirements that have not yet been taught. If a request specifies a stage, materials from later laboratories cannot support its mandatory requirements. File names alone are not a reliable source of this value: in the case-study corpus, the laboratory number in a file name does not always denote the topic taught in the tutorial of the same number. An instructor therefore confirms the stage of each document.
+
+\par\medskip
+\textbf{Data Model and Source Lifecycle}\par\nobreak
+
+Figure~\ref{fig:evidence-chain} presents the part of the relational model responsible for traceability. Starting from any requirement in an assignment, the application can follow stored links to the supporting fragment, its location, and the original file. The evidence link also stores a copy of the excerpt used during generation. This copy allows an old assignment to be audited even after its source has changed.
+
+\begin{figure}[htbp]
+    \centering
+    \resizebox{0.96\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\small,
+        ent/.style={draw, align=center, text width=31mm, minimum height=15mm},
+        rel/.style={-{Latex[length=2mm]}}
+    ]
+        \node[ent] (a) at (0,0) {\textbf{Assignment}\\request, status};
+        \node[ent] (v) at (4.6,0) {\textbf{Version}\\number, author};
+        \node[ent] (s) at (9.2,0) {\textbf{Section}\\type, content};
+        \node[ent] (c) at (13.8,0) {\textbf{Claim}\\text, role, label};
+        \node[ent] (e) at (13.8,-2.6) {\textbf{Evidence link}\\relation, excerpt};
+        \node[ent] (f) at (9.2,-2.6) {\textbf{Fragment}\\text, location};
+        \node[ent] (d) at (4.6,-2.6) {\textbf{Document}\\version, checksum};
+        \node[ent] (k) at (0,-2.6) {\textbf{Knowledge base}\\course, role};
+        \draw[rel] (a) -- (v);
+        \draw[rel] (v) -- (s);
+        \draw[rel] (s) -- (c);
+        \draw[rel] (c) -- (e);
+        \draw[rel] (e) -- (f);
+        \draw[rel] (f) -- (d);
+        \draw[rel] (d) -- (k);
+    \end{tikzpicture}}
+    \caption{Evidence chain from an assignment to the knowledge base that authorizes its content. Arrows show the direction of tracing.}
+    \label{fig:evidence-chain}
+\end{figure}
+
+% IMPL: assignment versions, document replacement/withdrawal, "needs review" flag.
+A document can be replaced by a new version or withdrawn. In both cases, its earlier fragments are removed from all active indexes, while their stored text remains available for audit. Assignments that cite the affected document are marked as requiring review. They are not silently changed, and their earlier validation result is no longer presented as current.
+
+% IMPL: corpus manifest and snapshot identifier stored with each assignment/run.
+For experiments, the active collection is frozen as a corpus snapshot. Its manifest lists document identifiers, versions, checksums, knowledge-base roles, and inclusion decisions, together with the extraction and segmentation settings. Every generated assignment and experiment run refers to a snapshot identifier. Benchmark requests and annotations are stored in separate tables and are never sent to the indexing process.
+
 \section{Segmentation, Indexing, and Retrieval Architecture Implementation}
-\textit{To be completed.}
+
+All four retrieval architectures start from the same stored fragments and end with the same type of result: an ordered list of fragments. Their internal representations may differ, but the generator and validator receive only text that can be located in the course materials.
+
+\par\medskip
+\textbf{Structure-Aware Segmentation}\par\nobreak
+
+The segmentation algorithm first respects document structure and then applies a size limit. A fragment never crosses a section or page boundary. Within a section, consecutive paragraphs are combined until adding the next one would exceed 1,200 characters. A fenced code block is treated as one paragraph and is divided only if it exceeds the limit by itself. Oversized paragraphs are split near whitespace into windows with an overlap of about 150 characters.
+
+For the case-study corpus, this procedure produces 616 fragments with a median length of 642 characters and a mean of 655. Of these, 128 fragments (20.8\,\%) are shorter than 200 characters, usually because a source section is itself short. Short fragments are precise but may be difficult to interpret in isolation. The heading path is therefore added before the text when an embedding or lexical entry is created. For example, the words ``Implement the \texttt{dispatch} function'' become meaningful when preceded by the title of the thread-pool task. The stored excerpt remains unchanged.
+
+\par\medskip
+\textbf{Shared Retrieval Contract}\par\nobreak
+
+A request is represented by a set of \textit{information needs} \(U\), containing the topic and each requested learning outcome. Searching separately for each need reduces the chance that a dominant topic hides evidence for a less prominent outcome. The resulting rankings are combined using Reciprocal Rank Fusion, introduced in Equation~\eqref{eq:rrf}. This procedure is the same for every architecture.
+% IMPL: one sub-query per learning outcome + RRF merge (now: one combined query).
+
+Eligibility is decided before similarity. PostgreSQL supplies the identifiers of indexed documents that match the course, stage, and knowledge-base role, and the strategy searches only within this set. Two searches are then performed:
+
+\begin{enumerate}
+    \item The \textit{mandatory search} returns up to eight fragments from the primary knowledge base.
+    \item The \textit{context search} returns up to four fragments from the supplementary knowledge base. If suitable supplementary evidence is unavailable, these places may be filled with further primary fragments.
+\end{enumerate}
+% IMPL: reserved supplementary slots; then remove the 0.05 supplementary penalty.
+
+Separate searches are preferable to one ranking with a numerical bonus for primary sources. They guarantee that supplementary text cannot displace mandatory evidence, and they do not depend on score scales, which differ among retrieval architectures. Duplicate fragments are removed, and the final context is limited by a token budget shared by all strategies. The model uses a context window of 12,288 tokens, of which 3,072 are reserved for its answer.
+% IMPL: explicit token-budget check before the prompt is sent.
+
+\par\medskip
+\textbf{Retrieval Strategies}\par\nobreak
+
+% IMPL: hybrid, LightRAG, and GraphRAG strategies (only "vector" exists).
+Table~\ref{tab:retrieval-strategies} compares the four strategies. They differ in index structure and search procedure, but use the same fragments, embedding model, eligibility rules, and context budget.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Retrieval strategies implemented behind the shared interface.}
+    \label{tab:retrieval-strategies}
+    \begin{tabular}{p{0.13\linewidth} p{0.34\linewidth} p{0.43\linewidth}}
+        \hline
+        \textbf{Strategy} & \textbf{Index} & \textbf{Search procedure} \\
+        \hline
+        Vector RAG & Fragment embeddings in an HNSW index & Nearest fragments by cosine similarity. \\
+        Hybrid RAG & Vector index and BM25 inverted index & Reciprocal Rank Fusion of the dense and lexical rankings. \\
+        LightRAG & Vector index and entity-relation graph & Matching of specific entities and broader relations, followed by their source fragments. \\
+        GraphRAG & Entity graph, communities, and community reports & Local search around matching entities, guided by reports and followed by source fragments. \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\textit{Vector RAG} is the baseline. Chroma stores the embeddings in a Hierarchical Navigable Small World (HNSW) graph, which supports approximate nearest-neighbour search \cite{Malkov2020}. A separate collection is maintained for each course and embedding model, so incompatible vectors cannot be mixed. The strategy retrieves three times the required number of candidates and reads their text from PostgreSQL. A vector without a corresponding active fragment is discarded.
+
+\textit{Hybrid RAG} adds BM25, defined in Equation~\eqref{eq:bm25}. Lexical search is particularly relevant to this corpus because identifiers such as \texttt{pthread\_cond\_wait} and \texttt{mq\_open} carry precise meaning. The tokenizer preserves complete identifiers and additionally indexes their parts. Dense and lexical rankings are fused by rank, which avoids comparing cosine similarities with BM25 scores.
+
+\textit{LightRAG} uses the generation model during indexing to extract entities and relations from each fragment. At query time, specific keywords retrieve entities and broader keywords retrieve relations, following the dual-level approach of Guo et al.~\cite{Guo2024}. \textit{GraphRAG} additionally groups entities with the Leiden algorithm \cite{Traag2019} and prepares a report for each community \cite{Edge2024}. Local search is used because an assignment concerns a particular topic rather than a summary of the whole corpus.
+
+Generated graph descriptions and community reports guide retrieval but are never cited. Every entity and relation stores the identifiers of the fragments from which it was extracted, and graph results are resolved to these fragments before they leave the strategy. Primary and supplementary graphs are built separately, preventing a supplementary relation from influencing the mandatory search.
+
+Graph structure can also suggest how to organize an assignment. The GraphRAG strategy can return relation types, relation weights, and entity centrality as \textit{structuring hints}: central concepts may inform core tasks, and connected concepts may inform prerequisites. These hints occupy a separate, optional field in the prompt and cannot be used as evidence. The field is empty in the main comparison, so all architectures receive equivalent instructions; its effect is examined in a separate ablation.
+
 \section{Assignment Generation, Evidence Linking, Validation, and Web Application}
-\textit{To be completed.}
+
+Generation is organized as a controlled decision process rather than a single call to a language model. Figure~\ref{fig:generation-workflow} shows its stages. There are two possible outcomes: a complete assignment, or an incomplete result that explains what is missing. A technical failure, such as an unavailable model, is reported separately as a failed job because it says nothing about the corpus.
+
+\begin{figure}[htbp]
+    \centering
+    \resizebox{0.98\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\small,
+        stage/.style={draw, align=center, text width=27mm, minimum height=13mm},
+        dec/.style={draw, diamond, aspect=1.7, align=center, inner sep=0.5pt, text width=20mm},
+        fin/.style={draw, rounded corners=4mm, align=center, text width=29mm, minimum height=13mm, fill=gray!12},
+        flow/.style={-{Latex[length=2mm]}},
+        lab/.style={font=\footnotesize, fill=white, inner sep=1.5pt}
+    ]
+        \node[stage] (req) at (0,0) {Structured\\request};
+        \node[stage] (ret) at (3.9,0) {Evidence\\retrieval};
+        \node[dec] (gate) at (8.2,0) {Evidence for all needs?};
+        \node[stage] (gen) at (12.6,0) {Structured\\generation};
+        \node[stage] (val) at (12.6,-3.4) {Staged\\validation};
+        \node[dec] (ok) at (8.2,-3.4) {All checks passed?};
+        \node[fin] (done) at (3.4,-3.4) {\textbf{Complete}\\ready for review};
+        \node[dec] (rep) at (8.2,-6.8) {Repair already used?};
+        \node[stage] (fix) at (12.6,-6.8) {Repair of\\failed items};
+        \node[fin] (abs) at (0,-6.8) {\textbf{Incomplete}\\reasons and sources};
+        \draw[flow] (req) -- (ret);
+        \draw[flow] (ret) -- (gate);
+        \draw[flow] (gate) -- node[lab, above] {yes} (gen);
+        \draw[flow] (gen) -- (val);
+        \draw[flow] (val) -- (ok);
+        \draw[flow] (ok) -- node[lab, above] {yes} (done);
+        \draw[flow] (ok) -- node[lab] {no} (rep);
+        \draw[flow] (rep) -- node[lab, above] {no} (fix);
+        \draw[flow] (fix) -- (val);
+        \draw[flow] (rep) -- node[lab, above] {yes} (abs);
+        \draw[flow] (gate.south) -- node[lab, right] {no} ++(0,-0.35) -| (abs.north);
+    \end{tikzpicture}}
+    \caption{Assignment generation workflow with an evidence gate and one bounded repair attempt.}
+    \label{fig:generation-workflow}
+\end{figure}
+
+\par\medskip
+\textbf{Evidence Gate}\par\nobreak
+
+% IMPL: evidence gate with calibrated threshold (now: abstains only when no
+% primary fragment is returned at all).
+Nearest-neighbour search always returns something if the index is not empty, even when the request is unrelated to the course. Before generation, the application therefore checks whether each information need has sufficiently similar primary evidence. Let \(F_P\) be the retrieved primary fragments, \(\mathbf{e}(\cdot)\) the embedding function, and \(\tau\) a threshold. The gate is passed when
+
+\begin{equation}
+\label{eq:evidence-gate}
+\min_{u\in U}\;\max_{f\in F_P}\;
+\operatorname{sim}_{\cos}\bigl(\mathbf{e}(u),\mathbf{e}(f)\bigr)\geq\tau .
+\end{equation}
+
+If \(F_P\) is empty, the gate fails. The minimum ensures that strong evidence for the topic cannot compensate for an outcome without evidence. Cosine similarity is calculated in the same way for all architectures, regardless of their internal ranking scores. The threshold is selected on supported and unsupported development requests. Passing the gate shows only that relevant material may exist; it does not establish that the material supports a particular claim. That decision belongs to the validator.
+
+\par\medskip
+\textbf{Structured Generation and Evidence Linking}\par\nobreak
+
+Selected fragments are numbered \(E1,E2,\ldots\) and labelled as primary or supplementary. The prompt combines them with the instructor's configuration and instructs the model to use only supported techniques, cite each statement, and omit what cannot be justified. The course name and style guidance are configuration data, so the same template can be used for another course. Generation is constrained by a JSON schema containing the title, prerequisites, objectives, environment and tools, tasks, submission requirements, assessment rubric, and optional hints or extensions. Source evidence is added by the application from stored records, so the model cannot invent file names or quotations.
+% IMPL: course name in the prompt comes from configuration; hints/extensions and
+% rubric evidence in the output schema; objectives linked to requested outcomes.
+
+An important distinction must be made between \textit{scenario content} and \textit{grounded requirements}. A new assignment should contain an original situation, for example a bakery whose workers process orders. No course document will support the existence of this bakery, nor should it. Scenario content includes the story, names, and illustrative quantities. A grounded requirement determines what students must know, use, implement, submit, or be assessed on. Such a requirement is supported when primary evidence establishes the required technique, its stated behaviour, and any course rule involved. Scenario content requires no citation, but may not introduce technical obligations. Without this distinction, a validator would either reject every original task or accept unsupported requirements as creative detail.
+
+Objectives, tools, task requirements, submission requirements, and assessment criteria are classified as mandatory. Prerequisite explanations, hints, and optional extensions may cite supplementary sources. Each objective is linked to a requested outcome, and each rubric item to a task.
+
+\par\medskip
+\textbf{Staged Validation}\par\nobreak
+
+Validation proceeds from inexpensive deterministic checks to semantic assessment, as summarized in Table~\ref{tab:validation-stages}. The results are recorded for each claim and shown to the instructor.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Validation stages and examples of blocking conditions.}
+    \label{tab:validation-stages}
+    \begin{tabular}{p{0.16\linewidth} p{0.14\linewidth} p{0.60\linewidth}}
+        \hline
+        \textbf{Stage} & \textbf{Method} & \textbf{Blocking conditions} \\
+        \hline
+        Structure & Rules & Invalid JSON structure, missing section, or task without requirements. \\
+        References & Rules & Unknown evidence label, unresolved fragment, or technical identifier absent from the cited text. \\
+        Authority & Rules & Mandatory claim without primary evidence, or evidence from a later course stage. \\
+        Semantics & Language model & Unsupported or contradicted claim. \\
+        Consistency & Rules & Requested outcome without a task, task without an assessment criterion, or different task and rubric point totals. \\
+        \hline
+    \end{tabular}
+\end{table}
+% IMPL: identifier check, stage check, semantic stage, outcome/task/rubric mapping;
+% point mismatch is currently a warning.
+
+The identifier check is specific to technical courses. Function names, constants, and header files are extracted from requirements and task descriptions and compared with the cited fragments. It detects a common type of unsupported addition, such as a system call that exists in Linux but does not occur in the approved evidence.
+
+% IMPL: semantic validator with counter-evidence search and quote verification.
+For semantic validation, the language model receives one claim, its eligible cited excerpts, and additional primary fragments found by searching for the claim itself. The additional fragments may reveal evidence that contradicts the citation selected by the generator. The model returns \textit{supported}, \textit{contradicted}, or \textit{unsupported} and quotes the decisive passage. If that quotation does not occur in the supplied text, the claim is treated as unsupported. The validator uses a separate prompt and can use a different model from the generator. Its reliability is not assumed: it is measured against manual annotations in Chapter~4.
+
+Let \(C\) be the set of claims in assignment \(A\), and let \(E^{*}(c)\) denote the eligible evidence cited by claim \(c\). For a mandatory claim, \(E^{*}(c)\) contains only primary fragments. With \(\ell\) as the semantic label and \(D(A)\) indicating that all deterministic checks have passed, the completion rule is
+
+\begin{equation}
+\label{eq:completion-rule}
+\operatorname{Complete}(A)\iff
+D(A)\;\land\;
+\forall c\in C:\;
+\ell\bigl(c,E^{*}(c)\bigr)=\textit{supported}.
+\end{equation}
+
+A claim whose applicable primary sources remain in conflict is labelled \textit{contradicted}, even if one of them supports it. The rule is intentionally strict and contains no average score: several well-supported tasks cannot compensate for one unsupported compulsory requirement. A database constraint also prevents an assignment that failed validation from being stored as complete.
+
+% IMPL: one bounded repair attempt.
+If validation fails, one repair attempt is allowed. The model receives only the failed items, the reported problems, and the original evidence. It may reformulate an item or correct a citation, but may not remove a requested outcome. Unsupported optional hints can be removed, and the removal is recorded. The repaired draft passes through all stages again. If a problem remains, the result is incomplete and lists the affected requirement, reason, available sources, and possible instructor action. Both attempts are included in latency and token measurements. Figure~\ref{fig:ui-incomplete} shows how an incomplete result is presented to the instructor.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.9\linewidth]{screenshots/incomplete.png}
+    \caption{Incomplete assignment: validation reports an empty mandatory section and export is disabled. The label \textit{official} denotes an instructor request, not approval.}
+    \label{fig:ui-incomplete}
+\end{figure}
+
+\par\medskip
+\textbf{Illustrative Example}\par\nobreak
+
+Consider a request for a 90-minute intermediate assignment on thread synchronization with the outcome ``wait for a condition without busy waiting''. The example is constructed to explain the process and does not report an experimental run. Suppose that evidence \(E1\) is the description from \path{L4_Sample_Task_3_Thread_Pool.md}, which states that a worker should ``wait on a conditional variable for work assigned from another thread''. Table~\ref{tab:validation-example} shows how four possible draft items are treated.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Constructed example of validation decisions for a thread-synchronization assignment.}
+    \label{tab:validation-example}
+    \begin{tabular}{p{0.45\linewidth} p{0.10\linewidth} p{0.35\linewidth}}
+        \hline
+        \textbf{Draft item} & \textbf{Cites} & \textbf{Decision} \\
+        \hline
+        ``A bakery has four ovens and receives orders during the day.'' & -- & Scenario content; no evidence needed. \\
+        ``Each worker thread waits on a condition variable until an order is assigned.'' & \(E1\) & Supported by primary evidence. \\
+        ``Assign orders with \texttt{pthread\_cond\_timedwait}.'' & \(E1\) & Blocked: the identifier is absent from the cited text. \\
+        ``During cleanup, cancel workers that are still processing an order.'' & \(E1\) & Contradicted: the source forbids interrupting a thread that has taken a task. \\
+        \hline
+    \end{tabular}
+\end{table}
+
+The last item illustrates the need for semantic validation. Its citation resolves, its source is primary, and its vocabulary resembles the excerpt, yet its meaning is opposite to the source. A citation check alone would accept it.
+
+\par\medskip
+\textbf{Web Application and Instructor Review}\par\nobreak
+
+The web client follows the instructor's workflow. The \textit{Materials} page manages documents, metadata, and indexing status. The \textit{Search} page previews the evidence available for a topic. The \textit{Generate} page collects the topic, outcomes, difficulty, stage, competencies, duration, and format, and then shows the progress of the job. The \textit{Assignment} page presents the generated sections beside their evidence. Selecting a citation opens the exact excerpt with its file, heading or page, and knowledge-base role; validation problems appear next to the affected item. Researchers have an additional page for experiment configurations and results.
+% IMPL: retake the screenshots with the local models, then remove the note on the hosted model.
+
+Figures~\ref{fig:ui-generate} and~\ref{fig:ui-assignment} show the two central pages. The screenshots in this section were taken during development, when a hosted language model (\texttt{gpt-6-luna}) was used in place of the local one; they illustrate the interface and are not experimental results.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\linewidth]{screenshots/generate.png}
+    \caption{Assignment configuration on the \textit{Generate} page.}
+    \label{fig:ui-generate}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{screenshots/assignment.png}
+    \caption{Generated assignment with a selected citation and its source excerpt.}
+    \label{fig:ui-assignment}
+\end{figure}
+
+% IMPL: section editing, section regeneration, approval, experiment page.
+An instructor can edit a section or request its regeneration while leaving the others unchanged. Each operation creates a new version. Changed claims undergo all validation stages, and consistency is checked again for the whole assignment. An instructor may introduce a requirement based on professional judgment rather than the corpus, but it is then visibly marked as an \textit{instructor decision} and is excluded from claims about evidence-grounded generation.
+
+Automated validation does not authorize classroom use. A complete assignment must be approved by an instructor before it can be exported as official material. The Markdown export contains the assignment and its source list; a student version omits the evidence annotations. Approval records the user, time, and assignment version.
+
+\par\medskip
+\textbf{Reproducibility, Security, and Testing}\par\nobreak
+
+Every generation record includes the corpus snapshot, retrieval strategy and settings, model identifiers, prompt and schema versions, decoding settings, selected evidence, validation results, stage durations, and token counts. The random seed is fixed, although identical output is not guaranteed across different hardware or model-runtime versions. The experiment runner submits benchmark requests through the same pipeline as the web client, so the evaluated system and the deployed system do not diverge.
+% IMPL: experiment runner, benchmark tables, snapshot id and settings in records.
+
+Access requires a signed, time-limited token. Passwords are stored only as hashes, and secrets are supplied through environment variables. Uploaded text is treated as data: it is delimited in the prompt, and instructions found inside a document have no authority to change the source policy, which is enforced by program code. Logs contain identifiers, durations, and error codes rather than complete course documents.
+
+Testing follows the architecture. Unit tests replace databases and models with deterministic substitutes and verify extraction, segmentation, source policy, validation rules, permissions, and failure handling. Integration tests use real PostgreSQL and Redis services. An end-to-end test starts the containerized system, loads the course corpus, performs retrieval, and generates an assignment through the public API. These tests, static analysis, and the container build run automatically for every proposed code change. They establish that the software follows its specification, while the educational and factual quality of its output requires the separate evaluation in Chapter~4.
+
 \section{Remarks and Conclusions}
-\textit{To be completed.}
+
+The design turns the methodological principles of Chapter~2 into enforceable software rules. Original files and stored fragments form the evidence base, while vector, lexical, and graph indexes remain replaceable search structures. Source authority is applied before ranking and checked again after generation. A shared retrieval interface keeps the corpus, prompt, context budget, and validator constant across the four compared architectures.
+
+Three decisions are particularly important. First, an evidence gate allows the application to decline a request before a language model can produce a plausible but unfounded assignment. Second, separating scenario content from grounded requirements permits original tasks without weakening evidence rules. Third, completion depends on every claim passing validation, rather than on an average quality score.
+
+The approach has limitations. Similarity thresholds can reject unusual but legitimate requests. A semantic validator based on a language model can make errors, including errors shared with the generator. Strict validation may reduce the number of completed assignments, and graph extraction may omit or misrepresent relations. Locally executed models protect course data but limit generation quality and speed. Finally, evidence support does not guarantee suitable workload, originality, or educational value; these remain matters for instructor judgment.
+
+These limitations determine what must be measured. Chapter~4 examines retrieval relevance, evidence grounding, assignment quality, validator accuracy, abstention, and operational cost, and uses the predefined decision rule to select the default retrieval architecture.
 
 \chapter{Experimental Evaluation and Architecture Selection}
 \section{Experimental Protocol, Held-Out Benchmark, and Assessment Procedure}

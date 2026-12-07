@@ -17,6 +17,25 @@ from rag_lab_generator.domain.errors import EmbeddingError, GenerationError
 from rag_lab_generator.domain.ports import EmbeddingBatch, LanguageModelResult
 
 
+def ollama_has_model(
+    base_url: str,
+    model: str,
+    timeout_seconds: float = 3.0,
+    transport: httpx.BaseTransport | None = None,
+) -> bool:
+    """Whether Ollama answers and the model is pulled."""
+    try:
+        with httpx.Client(
+            base_url=base_url, timeout=timeout_seconds, transport=transport
+        ) as client:
+            response = client.get("/api/tags")
+            response.raise_for_status()
+            names = {item.get("name") for item in response.json().get("models") or []}
+    except (httpx.HTTPError, ValueError):
+        return False
+    return (model if ":" in model else f"{model}:latest") in names
+
+
 class OllamaEmbeddingClient:
     def __init__(
         self,

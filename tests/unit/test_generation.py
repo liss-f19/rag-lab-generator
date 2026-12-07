@@ -18,6 +18,7 @@ from rag_lab_generator.domain.assignments import (
 from rag_lab_generator.domain.models import (
     DocumentFilter,
     DocumentMetadata,
+    EvidenceCandidate,
     KnowledgeBaseRole,
     User,
     UserRole,
@@ -26,7 +27,10 @@ from rag_lab_generator.domain.ports import LanguageModelResult
 from rag_lab_generator.generation.export import to_markdown
 from rag_lab_generator.generation.prompts import build_messages
 from rag_lab_generator.generation.schema import AssignmentDraft
-from rag_lab_generator.generation.service import AssignmentGenerationService
+from rag_lab_generator.generation.service import (
+    COURSE_RULES_QUERY,
+    AssignmentGenerationService,
+)
 from rag_lab_generator.generation.validator import DraftValidator, normalise_labels
 from rag_lab_generator.infrastructure.embeddings import HashingEmbeddingClient
 from rag_lab_generator.infrastructure.fake_llm import FakeLanguageModel
@@ -260,7 +264,7 @@ def test_generation_stores_a_complete_assignment(tmp_path: Path) -> None:
         CONFIGURATION, user.user_id, AssignmentMode.OFFICIAL
     )
     assert (result["status"], result["validation_status"]) == ("complete", "passed")
-    assert result["generation"]["prompt_version"] == "assignment-v1"
+    assert result["generation"]["prompt_version"] == "assignment-v2"
     assert result["generation"]["generation_model"] == "fake-template"
 
     assignment = env.container.assignments.get_assignment(UUID(result["assignment_id"]))
@@ -280,6 +284,36 @@ def test_generation_stores_a_complete_assignment(tmp_path: Path) -> None:
     markdown = to_markdown(assignment)
     assert markdown.startswith("# Laboratory: mutex critical section threads")
     assert "## Tasks" in markdown and "## Sources" in markdown and "[E1]" in markdown
+
+
+def test_course_rules_get_a_share_of_the_mandatory_evidence() -> None:
+    def candidate(name: str) -> EvidenceCandidate:
+        return EvidenceCandidate(
+            uuid4(), uuid4(), name, KnowledgeBaseRole.PRIMARY, "", (), None, 0.5, 0.5
+        )
+
+    topic = [candidate(f"topic{number}") for number in range(12)]
+    rules = [topic[0], candidate("rules")]
+
+    class Strategy:
+        name = "vector"
+
+        def retrieve(self, query, policy, top_k):  # type: ignore[no-untyped-def]
+            del policy
+            return (rules if query.text == COURSE_RULES_QUERY else topic)[:top_k]
+
+    service = AssignmentGenerationService(
+        strategy=Strategy(),
+        llm=FakeLanguageModel(),
+        assignments=None,  # type: ignore[arg-type]
+        embedding_model="test",
+    )
+    evidence = service._retrieve(  # pylint: disable=protected-access
+        AssignmentConfiguration(course_id="os", topic="Mutexes")
+    )
+    names = [item.filename for item in evidence]
+    assert names[:8] == [f"topic{number}" for number in range(7)] + ["rules"]
+    assert len(names) == len(set(names)) == 12
 
 
 def test_reindexing_leaves_citations_visibly_unresolved(tmp_path: Path) -> None:
