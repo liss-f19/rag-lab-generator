@@ -1,0 +1,426 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[
+    left=20mm,
+    right=10mm,
+    top=20mm,
+    bottom=12mm
+]{geometry}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, positioning, calc, fit, arrows.meta}
+\usepackage{pgfcalendar}
+\usepackage{url}
+\usepackage{hyperref}
+\captionsetup[table]{position=bottom}
+
+\lstdefinestyle{codeblock}{
+    basicstyle=\ttfamily\footnotesize,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=8pt,
+    frame=single,
+    breaklines=true,
+    keepspaces=true,
+    showstringspaces=false,
+    columns=fullflexible,
+    tabsize=2,
+    captionpos=b
+}
+
+\lstset{style=codeblock}
+
+% Long \texttt commands cannot be hyphenated; let lines stretch instead.
+\setlength{\emergencystretch}{3em}
+
+% -------------------------------------------------
+% Page style
+% -------------------------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[R]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+\setlength{\footskip}{7mm}
+
+% -------------------------------------------------
+% Project information
+% -------------------------------------------------
+\newcommand{\ProjectHeading}{Group Project \textendash{} LAB 4}
+
+\newcommand{\ProjectTitle}{%
+Stage 4 - Subsystem Integration and Alpha Release of
+Knowledge-Retrieval-Supported Application\\
+for Creating Laboratory Assignments%
+}
+
+\newcommand{\ProjectAuthors}{Larisa Salamatova, Stanislaw Konariew}
+
+\newcommand{\ProjectSupervisor}{%
+Dr hab.\ inż.\ Jerzy Balicki, prof.\ PW%
+}
+
+\newcommand{\DocumentVersion}{version 1.1}
+\newcommand{\DocumentDate}{07.12.2026}
+
+% -------------------------------------------------
+% Manual table-of-contents entry
+% Usage: \TOCEntry{Title}{Page}
+% Optional argument controls indentation.
+% -------------------------------------------------
+\newcommand{\TOCEntry}[3][0pt]{%
+    \noindent
+    \hspace*{#1}%
+    \parbox[t]{0.80\textwidth}{#2}%
+    \hfill
+    #3\par
+    \vspace{2mm}
+}
+
+% -------------------------------------------------
+% UML stereotype in guillemets
+% Usage: \guil{include}
+% -------------------------------------------------
+\newcommand{\guil}[1]{\guillemotleft#1\guillemotright}
+
+% -------------------------------------------------
+% Gantt chart helpers (project schedule)
+% Dates are ISO (yyyy-mm-dd); \GanttOffset stores the number of
+% days between \GanttSetOrigin and the given date in \GanttDay.
+% -------------------------------------------------
+\definecolor{ganttJoint}{HTML}{2A78D6}
+\definecolor{ganttLarisa}{HTML}{EB6834}
+\definecolor{ganttStanislaw}{HTML}{1BAF7A}
+\definecolor{ganttInk}{HTML}{0B0B0B}
+\definecolor{ganttMuted}{HTML}{52514E}
+\definecolor{ganttGrid}{HTML}{E1E0D9}
+\definecolor{ganttAxis}{HTML}{C3C2B7}
+
+\newcommand{\GanttDayW}{1.08mm}
+\newcommand{\GanttRowH}{6mm}
+
+\newcount\GanttOrigin
+\newcount\GanttDay
+\newcommand{\GanttSetOrigin}[1]{\pgfcalendardatetojulian{#1}{\GanttOrigin}}
+\newcommand{\GanttOffset}[1]{%
+    \pgfcalendardatetojulian{#1}{\GanttDay}%
+    \advance\GanttDay by -\GanttOrigin
+}
+
+% Usage: \GanttTask{row}{label}{first day}{last day}{colour}
+\newcommand{\GanttTask}[5]{%
+    \GanttOffset{#3}\edef\GanttFrom{\the\GanttDay}%
+    \GanttOffset{#4}\advance\GanttDay by 1\relax
+    \edef\GanttTo{\the\GanttDay}%
+    \node[anchor=west] at (-62mm, {-(#1-0.5)*\GanttRowH}) {#1};
+    \node[anchor=west] at (-57mm, {-(#1-0.5)*\GanttRowH}) {#2};
+    \fill[#5, rounded corners=0.6mm]
+        ({\GanttFrom*\GanttDayW}, {-(#1-0.5)*\GanttRowH+1.8mm})
+        rectangle
+        ({\GanttTo*\GanttDayW}, {-(#1-0.5)*\GanttRowH-1.8mm});
+}
+
+% Usage: \GanttMonth{first day}{first day of the next month}{label}
+\newcommand{\GanttMonth}[3]{%
+    \GanttOffset{#1}\edef\GanttFrom{\the\GanttDay}%
+    \GanttOffset{#2}\edef\GanttTo{\the\GanttDay}%
+    \node at ({(\GanttFrom+\GanttTo)/2*\GanttDayW}, 7mm) {#3};
+    \draw[ganttAxis] ({\GanttTo*\GanttDayW}, 9.5mm) --
+        ({\GanttTo*\GanttDayW}, -81mm);
+}
+
+% Usage: \GanttMilestone{due date}{label}; drawn at the end of the day
+\newcommand{\GanttMilestone}[2]{%
+    \GanttOffset{#1}\advance\GanttDay by 1\relax
+    \edef\GanttAt{\the\GanttDay}%
+    \node[gantt milestone] at ({\GanttAt*\GanttDayW}, -75mm) {};
+    \node[font=\scriptsize] at ({\GanttAt*\GanttDayW}, -78.6mm) {#2};
+}
+
+\begin{document}
+
+% =================================================
+% Page 1 -- Cover page
+% =================================================
+\thispagestyle{fancy}
+
+\begin{figure}[t]
+    \centering
+    % The document still compiles if the logo file is unavailable.
+    \IfFileExists{logo cover page.png}{%
+        \includegraphics[width=\linewidth]{logo cover page.png}%
+    }{%
+        \vspace*{10mm}%
+    }
+\end{figure}
+
+\vspace*{45mm}
+
+\begin{center}
+    {\Large\bfseries \ProjectHeading\par}
+
+    \vspace{5mm}
+
+    {\Large \ProjectTitle\par}
+
+    \vspace{25mm}
+
+    {\large \ProjectAuthors\par}
+
+    \vspace{10mm}
+
+    {\normalsize Supervisor: \ProjectSupervisor\par}
+
+    \vspace{35mm}
+
+    {\large \DocumentVersion\par}
+
+    \vspace{15mm}
+
+    {\large \DocumentDate\par}
+\end{center}
+
+\clearpage
+
+% =================================================
+% 1 Scope of integration
+% =================================================
+\section{Scope of Integration and Alpha Release Status}
+
+The Alpha release integrates all application subsystems into a coherent
+multi-container environment:
+
+\begin{itemize}
+    \item \textbf{Web Client (React SPA):} Integrated with the backend API;
+    covers materials, retrieval search, assignment generation, and the
+    evidence view, and tracks background jobs by polling their status.
+
+    \item \textbf{Backend API (FastAPI):} Connected to PostgreSQL and the
+    Redis job queue; supports JWT authentication and role-based
+    authorization.
+
+    \item \textbf{Worker (RQ):} Processes jobs asynchronously: document
+    ingestion and Chroma indexing, retrieval, and assignment generation
+    with validation of every citation.
+
+    \item \textbf{Model Layer (Ollama):} Runs the embedding model
+    (\texttt{bge-m3}) and the generation model (\texttt{qwen2.5:7b})
+    locally.
+
+    \item \textbf{CI Pipeline (GitHub Actions):} Runs code checks, unit and
+    integration tests, the web client and Docker image builds, and an
+    end-to-end trace of the full stack on every Pull Request.
+\end{itemize}
+
+The Hybrid RAG, LightRAG, and GraphRAG architectures are not part of the
+Alpha release; it uses the baseline vector retrieval.
+\clearpage
+
+
+% =================================================
+% 2 Integration test report
+% =================================================
+\section{Integration Test Report in CI}
+
+The integration test suite verifies component collaboration with a real
+PostgreSQL database and Redis broker running in test containers, the RQ
+worker, and the Chroma index; the models are replaced by deterministic
+stand-ins. The run below used the same container images and command as
+the CI job (header shortened):
+
+\begin{lstlisting}[
+    numbers=none,
+    basicstyle=\ttfamily\scriptsize
+]
+============================= test session starts ==============================
+platform darwin -- Python 3.12.13, pytest-9.1.1, pluggy-1.6.0
+plugins: cov-7.1.0, anyio-4.16.0
+collected 171 items / 149 deselected / 22 selected
+
+tests/integration/test_api_auth_flow.py ........                         [ 36%]
+tests/integration/test_assignment_generation.py ....                     [ 54%]
+tests/integration/test_jobs_and_reindexing.py .....                      [ 77%]
+tests/integration/test_postgres_pipeline.py ..                           [ 86%]
+tests/integration/test_retrieval_policy.py ...                           [100%]
+
+===================== 22 passed, 149 deselected in 15.48s ======================
+\end{lstlisting}
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|p{61mm}|c|X|}
+\hline
+\textbf{Test file} & \textbf{Tests} & \textbf{What it verifies} \\
+\hline
+\texttt{test\_postgres\_pipeline.py} & 2 &
+Migrations match the data model; upload, indexing, and retrieval work
+end to end, and data survives a restart. \\
+\hline
+\texttt{test\_api\_auth\_flow.py} & 8 &
+Password login, token checks, and role-based access to endpoints and
+jobs. \\
+\hline
+\texttt{test\_assignment\_generation.py} & 4 &
+Generation, storage, and export of assignments; private practice
+assignments for students; refusal without primary evidence. \\
+\hline
+\texttt{test\_retrieval\_policy.py} & 3 &
+Mandatory evidence comes only from primary materials; metadata filters
+and course scope apply to retrieval. \\
+\hline
+\texttt{test\_jobs\_and\_reindexing.py} & 5 &
+Job states and logs, duplicate job delivery, re-indexing, embedding
+model changes, and an unavailable Redis queue. \\
+\hline
+\end{tabularx}
+\caption{Integration test files}
+\label{tab:integration-tests}
+\end{table}
+
+% =================================================
+% 3 Alpha release demonstration
+% =================================================
+\section{Alpha Release Demonstration Protocol before Supervisor}
+
+\begin{itemize}
+    \item \textbf{Demonstration Date:} December 15, 2026
+
+    \item \textbf{Preparation (before the meeting):} With the stack running,
+    the Ollama models \texttt{bge-m3} and \texttt{qwen2.5:7b} (about 6~GB
+    together) are pulled with \texttt{make models}. The whole
+    \texttt{dataset/} is uploaded to the course
+    \texttt{operating-systems} with
+    \texttt{scripts/e2e\_trace.py -{}-token <instructor token>
+    -{}-skip-generation}, using the token printed by \texttt{make user},
+    because indexing it on a laptop CPU takes about 7 minutes.
+
+    \item \textbf{Demo Scenario:}
+    \begin{enumerate}
+        \item Start the stack with \texttt{make up-ollama}. Run
+        \texttt{make health} to show that all services are healthy and
+        that the API reports the database and the queue as \texttt{ok},
+        with the names of both models.
+
+        \item Create the accounts with
+        \texttt{make user EMAIL=<instructor e-mail>} and
+        \texttt{make user EMAIL=<student e-mail> ROLE=student}; each
+        command asks for the password. Then sign in to the web client at
+        \url{http://localhost:8000} as the instructor.
+
+        \item \textbf{Materials:} show the indexed
+        \texttt{operating-systems} course. Upload one file to a new
+        course, \texttt{demo-supplementary}, as \emph{supplementary}
+        material, and show the ingestion job finish with the document
+        marked \texttt{indexed}.
+
+        \item \textbf{Generate:} request an assignment on
+        \emph{Inter-process communication with FIFO pipes}, with one
+        learning outcome, intermediate difficulty, and 120 minutes.
+        Generation takes about 4 minutes on a CPU, so step~5 is shown
+        while the job runs.
+
+        \item \textbf{Search:} run the query \emph{How do I create a FIFO
+        with mkfifo?} and show the ranked evidence with the source file,
+        knowledge base, and section path of each fragment.
+
+        \item \textbf{Assignment:} open the finished assignment. Show the
+        citation chips, the evidence fragment behind a citation, any
+        validation warnings, and the Markdown export.
+
+        \item \textbf{Refusal without primary evidence:} request an
+        assignment for \texttt{demo-supplementary}. Show that it is
+        marked \emph{incomplete} with the issue
+        \texttt{NO\_PRIMARY\_EVIDENCE} and cannot be exported.
+
+        \item \textbf{Student role:} sign in as the student and generate
+        an assignment. Show that it is a private \emph{practice}
+        assignment and that the student's history lists only their own
+        assignments.
+
+        \item \textbf{Persistence and logs:} run \texttt{make data} to
+        show the number of courses, documents, fragments, and
+        assignments in PostgreSQL. Restart the stack with
+        \texttt{make restart}, which waits until the API is healthy
+        again, and run \texttt{make data} again to show the same numbers.
+        Finally, \texttt{make errors} scans the \texttt{api} and
+        \texttt{worker} logs and confirms they contain no errors.
+
+        \item \textbf{CI:} show the latest GitHub Actions run with all
+        four jobs passing: build, web client, integration, and
+        end-to-end trace.
+    \end{enumerate}
+
+    \item \textbf{Supervisor Feedback \& Notes:}
+    \begin{itemize}
+        \item \emph{To be completed after the demonstration.}
+    \end{itemize}
+\end{itemize}
+
+% =================================================
+% 4 Feature freeze
+% =================================================
+\section{Feature Freeze Protocol}
+
+In accordance with the schedule, effective \textbf{January 12, 2027},
+\textbf{Feature Freeze} enters into effect in the repository:
+
+\begin{enumerate}
+    \item Complete freeze on introducing new features and modifying the
+    architecture. The comparative retrieval architectures (Hybrid RAG,
+    LightRAG, and GraphRAG) must be merged before this date; an
+    architecture that is not merged by then is left out of the
+    comparative evaluation.
+
+    \item Development work strictly limited to critical bug fixes and
+    optimization. Every change still goes through a Pull Request with all
+    four CI jobs passing.
+
+    \item The experiment configuration is frozen so that the results in
+    the thesis can be reproduced: the prompt version
+    (\texttt{assignment-v2}), the output schema
+    (\texttt{assignment-draft-v1}), the models (\texttt{bge-m3} and
+    \texttt{qwen2.5:7b}), and the chunking, retrieval, and generation
+    settings in \texttt{.env.template}. The freeze commit is marked with
+    a Git tag. If a bug fix changes any of these, it is recorded and the
+    affected experiments are run again.
+
+    \item Work after the freeze focuses on:
+    \begin{itemize}
+        \item Running the comparative evaluation on the held-out
+        benchmark for Chapter~4 of the thesis: test results and claim
+        validation (Section~4.4), and comparative results, operational
+        costs, and the decision rule (Section~4.5). As the proposal
+        requires, the benchmark is not used for tuning prompts,
+        configuration, or architectures.
+
+        \item Writing and editing the thesis text in \LaTeX{}
+        (\texttt{diploma paper/thesis.tex}).
+
+        \item Preparing the 1-page installation guide for the laboratory,
+        based on the README and the \texttt{make} commands
+        (\texttt{make up-ollama}, \texttt{make models},
+        \texttt{make user}).
+    \end{itemize}
+\end{enumerate}
+
+\vspace{12mm}
+\noindent
+\textbf{Supervisor Signature (Alpha Version Approval):}
+\rule{60mm}{0.4pt}
+\hfill
+\textbf{Date:} December 15, 2026
+
+\end{document}
