@@ -118,20 +118,26 @@ Required values:
 |---|---|
 | `TOKEN_SIGNING_KEY` | Signs bearer tokens; at least 32 random characters |
 | `POSTGRES_PASSWORD` | Password of the PostgreSQL service in Docker Compose |
-| `EMBEDDING_PROVIDER` | `ollama` (default, local), `openai` (needs `OPENAI_API_KEY`), or `hashing` (offline, deterministic, lexical only) |
+| `EMBEDDING_PROVIDER` | `auto` (default: Ollama, otherwise the API), `ollama`, `openai`, or `hashing` (offline, deterministic, lexical only) |
 | `EMBEDDING_MODEL` | `bge-m3` for Ollama; changing it needs a re-index |
-| `LLM_PROVIDER` | `ollama` (default) or `fake` (a template for tests and CI) |
+| `LLM_PROVIDER` | `auto` (default), `ollama`, `openai`, or `fake` (a template for tests and CI) |
 | `LLM_MODEL` | Ollama model for generation, `qwen2.5:7b` by default |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` outside Docker |
-| `OPENAI_API_KEY` | Needed only with `EMBEDDING_PROVIDER=openai` |
+| `OPENAI_BASE_URL`, `OPENAI_API_KEY` | Any OpenAI-compatible API; needed for `openai` and for the `auto` fallback |
+| `OPENAI_EMBEDDING_MODEL`, `OPENAI_LLM_MODEL` | Model names on that API |
 
 Optional settings (`DATABASE_URL`, `REDIS_URL`, `QUEUE_BACKEND`,
 `FILE_STORAGE_DIR`, `CHROMA_PERSIST_DIRECTORY`, `MAX_UPLOAD_BYTES`,
 `CHUNK_MAX_CHARS`, `CHUNK_OVERLAP_CHARS`, `LLM_NUM_CTX`, `LLM_TEMPERATURE`,
 `OLLAMA_TIMEOUT_SECONDS`, `WEB_DIST_DIR`, ...) are listed in `.env.template`
 and in `src/rag_lab_generator/config.py`. With Ollama, course material never
-leaves the machine; it is sent to the OpenAI API only when
-`EMBEDDING_PROVIDER=openai`.
+leaves the machine. With `openai`, or when `auto` falls back, course excerpts
+are sent to the server in `OPENAI_BASE_URL`.
+
+`auto` is decided once, when the worker starts: it uses Ollama if the model is
+pulled there, otherwise the API if its URL, key, and model name are set. Each
+embedding model has its own index, so re-index the course after a switch. Use a
+fixed provider for experiments.
 
 ### Ollama models
 
@@ -559,6 +565,24 @@ Do not manually edit `uv.lock`.
 ------------------------------------------------------------------------
 
 ## 15. Useful commands
+
+The root `Makefile` provides shortcuts for common tasks:
+
+``` bash
+make install   # sync Python and web dependencies
+make test      # run unit tests
+make lint      # run all pre-commit checks
+make build     # build the Docker image
+make up        # start the Docker Compose stack
+make down      # stop the stack, including the optional Ollama service
+make logs      # follow Docker Compose logs
+make api       # run the API locally
+make worker    # run the worker locally
+make web       # run the Vite development server
+```
+
+Configure `.env` and the required services as described above before starting
+the application. `make down` preserves the named volumes.
 
 ### Install/sync dependencies
 

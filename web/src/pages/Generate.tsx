@@ -72,7 +72,7 @@ export function Generate({ health }: { health: Health | null }) {
         <p className="eyebrow">New assignment</p>
         <h1>Generate a laboratory assignment</h1>
         <p className="muted">
-          The system retrieves fragments of the course materials, drafts the assignment with the local
+          The system retrieves fragments of the course materials, drafts the assignment with the language
           model{health?.models.generation ? ` (${health.models.generation})` : ""}, and checks that every
           requirement cites the primary materials.
         </p>
@@ -161,7 +161,7 @@ export function Generate({ health }: { health: Health | null }) {
           ) : (
             <ol className="steps">
               <li>Retrieve fragments: primary materials for requirements, supplementary ones for context.</li>
-              <li>Draft the assignment with the local model, citing fragments as [E1], [E2]…</li>
+              <li>Draft the assignment with the language model, citing fragments as [E1], [E2]…</li>
               <li>Validate: required sections, valid citations, primary evidence for every mandatory requirement.</li>
               <li>Store the result; an assignment that fails validation is marked incomplete, not presented as finished.</li>
             </ol>

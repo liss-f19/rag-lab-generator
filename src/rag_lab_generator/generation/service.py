@@ -40,6 +40,14 @@ from rag_lab_generator.generation.validator import DraftValidator
 
 logger = logging.getLogger(__name__)
 
+# General rules are never similar to a topic such as "condition variables", so
+# they get their own query and a share of the mandatory evidence.
+COURSE_RULES_QUERY = (
+    "Rules for every laboratory assignment: how to submit the solution, "
+    "compulsory compiler flags, Makefile"
+)
+COURSE_RULES_TOP_K = 2
+
 
 @contextmanager
 def _timed(timings: dict[str, float], key: str) -> Iterator[None]:
@@ -177,11 +185,23 @@ class AssignmentGenerationService:
         query = RetrievalQuery(
             course_id=configuration.course_id, text=configuration.retrieval_query()
         )
-        mandatory = self._strategy.retrieve(
-            query,
-            SourceAuthorityPolicy.for_purpose(EvidencePurpose.MANDATORY),
-            self._mandatory_top_k,
-        )
+        primary_only = SourceAuthorityPolicy.for_purpose(EvidencePurpose.MANDATORY)
+        mandatory = self._strategy.retrieve(query, primary_only, self._mandatory_top_k)
+        rules_top_k = min(COURSE_RULES_TOP_K, self._mandatory_top_k - 1)
+        if mandatory and rules_top_k > 0:
+            found = {candidate.chunk_id for candidate in mandatory}
+            rules = [
+                candidate
+                for candidate in self._strategy.retrieve(
+                    RetrievalQuery(
+                        course_id=configuration.course_id, text=COURSE_RULES_QUERY
+                    ),
+                    primary_only,
+                    rules_top_k,
+                )
+                if candidate.chunk_id not in found
+            ]
+            mandatory = mandatory[: self._mandatory_top_k - len(rules)] + rules
         context = self._strategy.retrieve(
             query,
             SourceAuthorityPolicy.for_purpose(EvidencePurpose.CONTEXT),

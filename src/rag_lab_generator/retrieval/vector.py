@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from rag_lab_generator.domain.errors import IndexOutdatedError
 from rag_lab_generator.domain.models import (
     DocumentFilter,
     EvidenceCandidate,
@@ -69,6 +70,14 @@ class VectorRetrievalStrategy:
         hits = self._index.query(
             collection, query_vector, top_k * self._oversampling, list(documents)
         )
+        if not hits:
+            # Indexed documents always have vectors, so these belong to another
+            # model. Returning nothing would look like missing course material.
+            raise IndexOutdatedError(
+                f"The course is not indexed with {self._embedder.model_id}. "
+                "Re-index it on the Materials page.",
+                details={"embedding_model": self._embedder.model_id},
+            )
         chunks = self._documents.get_chunks([UUID(hit.record_id) for hit in hits])
 
         candidates = []

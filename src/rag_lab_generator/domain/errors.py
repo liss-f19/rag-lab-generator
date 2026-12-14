@@ -40,6 +40,12 @@ class EmbeddingError(DomainError):
     code = "EMBEDDING_FAILED"
 
 
+class IndexOutdatedError(DomainError):
+    """The documents were indexed with a different embedding model."""
+
+    code = "INDEX_OUTDATED"
+
+
 class InvalidRequestError(DomainError):
     code = "VALIDATION_FAILED"
 

@@ -12,6 +12,7 @@ import openai
 
 from rag_lab_generator.domain.errors import EmbeddingError
 from rag_lab_generator.domain.ports import EmbeddingBatch
+from rag_lab_generator.infrastructure.openai_llm import describe_api_error
 
 _TOKEN = re.compile(r"\w+", re.UNICODE)
 
@@ -91,7 +92,7 @@ class OpenAIEmbeddingClient:
                 )
             except openai.OpenAIError as exc:
                 raise EmbeddingError(
-                    "The embedding service request failed.",
+                    f"The embedding API request failed ({describe_api_error(exc)}).",
                     details={"provider": "openai", "error": type(exc).__name__},
                 ) from exc
             ordered = sorted(response.data, key=lambda item: item.index)

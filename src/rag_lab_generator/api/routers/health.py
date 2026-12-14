@@ -15,6 +15,16 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["health"])
 
 
+def _model_label(provider: str, model: str, api_model: str | None) -> str:
+    """The configured model; with "auto" the worker chooses when it starts."""
+    if provider == "openai":
+        return f"openai:{api_model or model}"
+    if provider == "auto":
+        fallback = f" or openai:{api_model}" if api_model else ""
+        return f"ollama:{model}{fallback}"
+    return f"{provider}:{model}"
+
+
 @router.get("/health", response_model=HealthOut, summary="Service health and readiness")
 def health(container: ContainerDep, response: Response) -> HealthOut:
     checks: dict[str, str] = {}
@@ -35,8 +45,14 @@ def health(container: ContainerDep, response: Response) -> HealthOut:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     settings = container.settings
     models = {
-        "embedding": f"{settings.embedding_provider}:{settings.embedding_model}",
-        "generation": f"{settings.llm_provider}:{settings.llm_model}",
+        "embedding": _model_label(
+            settings.embedding_provider,
+            settings.embedding_model,
+            settings.openai_embedding_model,
+        ),
+        "generation": _model_label(
+            settings.llm_provider, settings.llm_model, settings.openai_llm_model
+        ),
     }
     return HealthOut(
         status="ok" if healthy else "degraded",

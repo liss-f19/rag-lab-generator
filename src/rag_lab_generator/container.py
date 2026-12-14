@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from functools import cache
 from typing import Protocol
@@ -41,7 +42,9 @@ from rag_lab_generator.infrastructure.files import LocalFileStorage
 from rag_lab_generator.infrastructure.ollama import (
     OllamaEmbeddingClient,
     OllamaLanguageModel,
+    ollama_has_model,
 )
+from rag_lab_generator.infrastructure.openai_llm import OpenAILanguageModel
 from rag_lab_generator.infrastructure.queue import InlineJobQueue, RQJobQueue
 from rag_lab_generator.infrastructure.repositories import (
     SqlDocumentRepository,
@@ -53,6 +56,8 @@ from rag_lab_generator.ingestion.chunking import StructuredChunker
 from rag_lab_generator.ingestion.service import IngestionService
 from rag_lab_generator.retrieval.service import RetrievalService
 from rag_lab_generator.retrieval.vector import VectorRetrievalStrategy
+
+logger = logging.getLogger(__name__)
 
 
 class PingableQueue(Protocol):
@@ -78,29 +83,77 @@ class Container:  # pylint: disable=too-many-instance-attributes
     auth_service: AuthService
 
 
+def _use_api_instead_of_ollama(
+    settings: Settings, ollama_model: str, api_model: str | None
+) -> bool:
+    """Resolve the "auto" provider.
+
+    The API needs an explicit base URL here, so that a key meant for another
+    server is never sent to the default OpenAI address.
+    """
+    key = settings.openai_api_key
+    if not (key and key.get_secret_value() and settings.openai_base_url and api_model):
+        return False
+    if ollama_has_model(settings.ollama_base_url, ollama_model):
+        return False
+    logger.warning(
+        "Ollama model %s is unavailable; using the API model %s.",
+        ollama_model,
+        api_model,
+    )
+    return True
+
+
+def _api_key(settings: Settings, variable: str) -> str:
+    key = settings.openai_api_key
+    if key is None or not key.get_secret_value():
+        raise RuntimeError(f"OPENAI_API_KEY is required when {variable}=openai")
+    return key.get_secret_value()
+
+
 def build_embedder(settings: Settings) -> EmbeddingClient:
-    if settings.embedding_provider == "hashing":
+    provider = settings.embedding_provider
+    if provider == "hashing":
         return HashingEmbeddingClient(settings.hashing_dimensions)
-    if settings.embedding_provider == "ollama":
-        return OllamaEmbeddingClient(
-            base_url=settings.ollama_base_url,
-            model=settings.embedding_model,
-            timeout_seconds=settings.ollama_timeout_seconds,
+    if provider == "openai" or (
+        provider == "auto"
+        and _use_api_instead_of_ollama(
+            settings, settings.embedding_model, settings.openai_embedding_model
         )
-    if settings.openai_api_key is None:
-        raise RuntimeError("OPENAI_API_KEY is required when EMBEDDING_PROVIDER=openai")
-    return OpenAIEmbeddingClient(
-        api_key=settings.openai_api_key.get_secret_value(),
+    ):
+        return OpenAIEmbeddingClient(
+            api_key=_api_key(settings, "EMBEDDING_PROVIDER"),
+            model=settings.openai_embedding_model or settings.embedding_model,
+            timeout_seconds=settings.openai_timeout_seconds,
+            max_retries=settings.openai_max_retries,
+            base_url=settings.openai_base_url or None,
+        )
+    return OllamaEmbeddingClient(
+        base_url=settings.ollama_base_url,
         model=settings.embedding_model,
-        timeout_seconds=settings.openai_timeout_seconds,
-        max_retries=settings.openai_max_retries,
-        base_url=settings.openai_base_url,
+        timeout_seconds=settings.ollama_timeout_seconds,
     )
 
 
 def build_language_model(settings: Settings) -> LanguageModelClient:
-    if settings.llm_provider == "fake":
+    provider = settings.llm_provider
+    if provider == "fake":
         return FakeLanguageModel()
+    if provider == "openai" or (
+        provider == "auto"
+        and _use_api_instead_of_ollama(
+            settings, settings.llm_model, settings.openai_llm_model
+        )
+    ):
+        return OpenAILanguageModel(
+            api_key=_api_key(settings, "LLM_PROVIDER"),
+            model=settings.openai_llm_model or settings.llm_model,
+            timeout_seconds=settings.openai_llm_timeout_seconds,
+            max_retries=settings.openai_max_retries,
+            temperature=settings.llm_temperature,
+            max_output_tokens=settings.openai_llm_max_output_tokens,
+            base_url=settings.openai_base_url or None,
+        )
     return OllamaLanguageModel(
         base_url=settings.ollama_base_url,
         model=settings.llm_model,
